@@ -1,0 +1,602 @@
+package virtualscreens;
+
+import arc.Core;
+import arc.graphics.Color;
+import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Lines;
+import arc.graphics.g2d.TextureRegion;
+import arc.input.KeyCode;
+import arc.math.Mathf;
+import arc.scene.Element;
+import arc.scene.event.InputEvent;
+import arc.scene.event.InputListener;
+import arc.scene.event.Touchable;
+import arc.scene.ui.Label;
+import arc.scene.ui.TextButton;
+import arc.scene.ui.layout.Table;
+import arc.struct.Seq;
+import arc.util.Align;
+import mindustry.Vars;
+import mindustry.core.World;
+import mindustry.gen.Building;
+import mindustry.gen.Groups;
+import mindustry.gen.Player;
+import mindustry.gen.Tex;
+import mindustry.ui.Styles;
+import mindustry.world.Tile;
+
+/**
+ * Draggable, resizable Picture-in-Picture virtual camera window attached to Vars.ui.hudGroup.
+ */
+public class VirtualScreenWindow extends Table {
+    private static final float MIN_WINDOW_W = 340f;
+    private static final float MIN_WINDOW_H = 190f;
+    private static final float HEADER_H = 38f;
+    private static final float BUTTON_H = 30f;
+    private static final float RESIZE_SIZE = 22f;
+
+    private static final Color BORDER_IDLE = new Color(0.32f, 0.36f, 0.45f, 0.9f);
+    private static final Color BORDER_HOVER = new Color(0.56f, 0.79f, 0.98f, 0.95f);
+    private static final Color BORDER_PINNED = new Color(1.0f, 0.82f, 0.40f, 1.0f);
+    private static final Color BORDER_SNAPPED = new Color(0.40f, 0.76f, 1.0f, 1.0f);
+
+    private final int screenId;
+    private final VirtualScreenManager manager;
+    private final VirtualCameraRenderer cameraRenderer = new VirtualCameraRenderer();
+
+    private float camX;
+    private float camY;
+    private float zoom = 4f; // world-to-pixel scale matching Mindustry scale feel
+
+    private boolean pinned = false;
+    private boolean snapped = false;
+    private boolean hovered = false;
+    private boolean interacting = false;
+    private int followPlayerId = -1;
+
+    private String statusText = "";
+    private float statusTimer = 0f;
+
+    private float preSnapX, preSnapY, preSnapW, preSnapH;
+
+    private final Label titleLabel;
+    private final Label overlayLabel;
+    private final TextButton pinButton;
+    private final TextButton playerButton;
+    private final TextButton snapButton;
+    private final ViewportElement viewport;
+
+    public VirtualScreenWindow(int screenId, VirtualScreenManager manager, float startX, float startY) {
+        this.screenId = screenId;
+        this.manager = manager;
+        this.camX = startX;
+        this.camY = startY;
+        if (Vars.renderer != null) {
+            this.zoom = Mathf.clamp(Vars.renderer.getScale(), 0.5f, 6f);
+        }
+
+        background(Styles.black8);
+        touchable = Touchable.enabled;
+        setSize(420f, 290f);
+        setPosition(
+                Mathf.clamp(Core.graphics.getWidth() - getWidth() - 24f - (screenId * 24f), 20f, Math.max(20f, Core.graphics.getWidth() - getWidth() - 10f)),
+                Mathf.clamp(Core.graphics.getHeight() - getHeight() - 90f - (screenId * 24f), 20f, Math.max(20f, Core.graphics.getHeight() - getHeight() - 10f))
+        );
+
+        // Hover tracking for unfocused transparency and capturing scroll focus so main camera never zooms.
+        addListener(new InputListener() {
+            @Override
+            public void enter(InputEvent event, float x, float y, int pointer, Element fromActor) {
+                if (pointer != -1) return;
+                hovered = true;
+                claimScrollFocus();
+            }
+
+            @Override
+            public void exit(InputEvent event, float x, float y, int pointer, Element toActor) {
+                if (pointer != -1) return;
+                if (toActor != null && toActor.isDescendantOf(VirtualScreenWindow.this)) return;
+                hovered = false;
+                releaseScrollFocus();
+            }
+        });
+
+        // Header bar (drag handle + mode buttons).
+        Table header = new Table(Tex.whiteui);
+        header.setColor(0.09f, 0.11f, 0.16f, 0.96f);
+        header.touchable = Touchable.enabled;
+
+        titleLabel = new Label("Cam " + (screenId + 1), Styles.outlineLabel);
+        titleLabel.setFontScale(0.80f);
+        titleLabel.setAlignment(Align.left);
+        titleLabel.setEllipsis(true);
+        titleLabel.touchable = Touchable.disabled;
+        header.add(titleLabel).growX().minWidth(0f).left().padLeft(8f).padRight(6f);
+
+        pinButton = makeHeaderButton("Pin", this::togglePin);
+        header.add(pinButton).height(BUTTON_H).minWidth(64f).padRight(4f);
+
+        playerButton = makeHeaderButton("Player", this::cycleFollowPlayer);
+        header.add(playerButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+
+        snapButton = makeHeaderButton("Snap", this::toggleSnap);
+        header.add(snapButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+
+        TextButton closeButton = makeHeaderButton("X", () -> manager.removeWindow(this));
+        closeButton.setColor(Color.scarlet);
+        header.add(closeButton).width(32f).height(BUTTON_H).padRight(4f);
+
+        // Drag window anywhere on the header bar except buttons (uses offset for zero drift).
+        header.addListener(new InputListener() {
+            float offsetX, offsetY;
+            boolean dragging = false;
+
+            @Override
+            public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                if (button != KeyCode.mouseLeft || pinned || snapped) return false;
+                if (event.targetActor != null && isInsideButton(event.targetActor)) return false;
+                offsetX = event.stageX - VirtualScreenWindow.this.x;
+                offsetY = event.stageY - VirtualScreenWindow.this.y;
+                dragging = true;
+                interacting = true;
+                toFront();
+                claimScrollFocus();
+                return true;
+            }
+
+            @Override
+            public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                if (!dragging || pinned || snapped) return;
+                setPosition(
+                        Mathf.clamp(event.stageX - offsetX, 0f, Math.max(0f, Core.graphics.getWidth() - getWidth())),
+                        Mathf.clamp(event.stageY - offsetY, 0f, Math.max(0f, Core.graphics.getHeight() - getHeight()))
+                );
+            }
+
+            @Override
+            public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                dragging = false;
+                interacting = false;
+            }
+        });
+
+        add(header).growX().height(HEADER_H).row();
+
+        // Thin divider line between header and viewport.
+        Table divider = new Table(Tex.whiteui);
+        divider.setColor(0.26f, 0.30f, 0.38f, 0.85f);
+        add(divider).growX().height(1f).row();
+
+        // Viewport + status pill + corner resize handle stacked cleanly.
+        Table body = new Table();
+        viewport = new ViewportElement();
+        body.add(viewport).grow();
+
+        overlayLabel = new Label("", Styles.outlineLabel);
+        overlayLabel.setFontScale(0.68f);
+        overlayLabel.setAlignment(Align.left);
+        overlayLabel.touchable = Touchable.disabled;
+
+        Table badge = new Table(Styles.black6);
+        badge.touchable = Touchable.disabled;
+        badge.margin(2f, 5f, 2f, 5f);
+        badge.add(overlayLabel);
+
+        Table overlayWrap = new Table();
+        overlayWrap.touchable = Touchable.disabled;
+        overlayWrap.bottom().left().add(badge).pad(5f);
+        body.addChild(overlayWrap);
+
+        Element resizeHandle = new ResizeHandle();
+        body.addChild(resizeHandle);
+        resizeHandle.toFront();
+
+        add(body).grow().pad(2f);
+
+        // Keep overlay badge and resize handle synced to body bounds.
+        body.update(() -> {
+            overlayWrap.setBounds(0f, 0f, body.getWidth(), body.getHeight());
+            resizeHandle.setBounds(body.getWidth() - RESIZE_SIZE, 0f, RESIZE_SIZE, RESIZE_SIZE);
+            resizeHandle.toFront();
+        });
+    }
+
+    private boolean isInsideButton(Element actor) {
+        Element cur = actor;
+        while (cur != null && cur != this) {
+            if (cur instanceof TextButton) return true;
+            cur = cur.parent;
+        }
+        return false;
+    }
+
+    private void claimScrollFocus() {
+        if (Core.scene != null && viewport != null && visible) {
+            Core.scene.setScrollFocus(viewport);
+        }
+    }
+
+    public void releaseScrollFocus() {
+        if (Core.scene != null && Core.scene.getScrollFocus() == viewport) {
+            Core.scene.setScrollFocus(null);
+        }
+    }
+
+    private TextButton makeHeaderButton(String text, Runnable onClick) {
+        TextButton btn = new TextButton(text, Styles.flatBordert);
+        btn.getLabel().setFontScale(0.82f);
+        btn.getLabelCell().padLeft(5f).padRight(5f);
+        btn.clicked(onClick);
+        return btn;
+    }
+
+    @Override
+    public void draw() {
+        super.draw();
+        // Crisp reactive border showing window state (pinned, snapped, hovered, idle).
+        Color border = pinned ? BORDER_PINNED
+                : snapped ? BORDER_SNAPPED
+                : (hovered || interacting) ? BORDER_HOVER
+                : BORDER_IDLE;
+        Draw.color(border, color.a);
+        Lines.stroke(pinned || snapped || hovered ? 2f : 1.5f);
+        Lines.rect(x + 0.5f, y + 0.5f, width - 1f, height - 1f);
+        Draw.reset();
+    }
+
+    public int getScreenId() {
+        return screenId;
+    }
+
+    public boolean isPinned() {
+        return pinned;
+    }
+
+    public boolean isSnapped() {
+        return snapped;
+    }
+
+    public float getCamX() {
+        return camX;
+    }
+
+    public float getCamY() {
+        return camY;
+    }
+
+    public float getZoom() {
+        return zoom;
+    }
+
+    public VirtualCameraRenderer getCameraRenderer() {
+        return cameraRenderer;
+    }
+
+    public void setCameraPosition(float x, float y) {
+        this.camX = x;
+        this.camY = y;
+    }
+
+    private void togglePin() {
+        pinned = !pinned;
+        pinButton.setText(pinned ? "Pinned" : "Pin");
+        pinButton.setColor(pinned ? Color.gold : Color.white);
+        if (pinned) {
+            toFront();
+        }
+    }
+
+    public void cycleFollowPlayer() {
+        Seq<Player> players = new Seq<>();
+        Groups.player.each(players::add);
+        if (players.isEmpty()) {
+            followPlayerId = -1;
+            playerButton.setText("Player");
+            return;
+        }
+        int currentIdx = -1;
+        for (int i = 0; i < players.size; i++) {
+            if (players.get(i).id == followPlayerId) {
+                currentIdx = i;
+                break;
+            }
+        }
+        if (currentIdx + 1 >= players.size) {
+            followPlayerId = -1;
+            playerButton.setText("Player");
+            playerButton.setColor(Color.white);
+            showStatus("Free camera");
+        } else {
+            Player next = players.get(currentIdx + 1);
+            followPlayerId = next.id;
+            pinned = false;
+            pinButton.setText("Pin");
+            pinButton.setColor(Color.white);
+            playerButton.setText("Follow");
+            playerButton.setColor(Color.cyan);
+            showStatus("Following " + next.name);
+        }
+    }
+
+    public void toggleSnap() {
+        if (!snapped) {
+            preSnapX = x;
+            preSnapY = y;
+            preSnapW = getWidth();
+            preSnapH = getHeight();
+            snapped = true;
+            snapButton.setText("Unsnap");
+            snapButton.setColor(Color.sky);
+            applySnapBounds();
+        } else {
+            snapped = false;
+            snapButton.setText("Snap");
+            snapButton.setColor(Color.white);
+            setBounds(preSnapX, preSnapY, preSnapW, preSnapH);
+        }
+    }
+
+    public void applySnapBounds() {
+        if (!snapped) return;
+        float ratio = Mathf.clamp(Core.settings.getInt("virtualscreens.splitRatio", 40) / 100f, 0.2f, 0.65f);
+        float w = Mathf.clamp(Core.graphics.getWidth() * ratio, MIN_WINDOW_W, VirtualCameraRenderer.MAX_WIDTH);
+        float h = Mathf.clamp(Core.graphics.getHeight() - 80f, MIN_WINDOW_H, VirtualCameraRenderer.MAX_HEIGHT);
+        setBounds(Core.graphics.getWidth() - w, 40f, w, h);
+    }
+
+    private void showStatus(String text) {
+        this.statusText = text;
+        this.statusTimer = 3.5f;
+    }
+
+    public void updateState(float delta) {
+        if (statusTimer > 0f) {
+            statusTimer -= delta;
+            if (statusTimer <= 0f) {
+                statusText = "";
+            }
+        }
+
+        // Smoothly follow selected player if active.
+        if (followPlayerId != -1) {
+            Player target = Groups.player.getByID(followPlayerId);
+            if (target != null) {
+                float alpha = Math.min(1f, delta * 8f);
+                camX = Mathf.lerp(camX, target.x, alpha);
+                camY = Mathf.lerp(camY, target.y, alpha);
+                titleLabel.setText("Cam " + (screenId + 1) + ": " + target.name);
+            } else {
+                followPlayerId = -1;
+                playerButton.setText("Player");
+                playerButton.setColor(Color.white);
+                titleLabel.setText("Cam " + (screenId + 1));
+            }
+        } else {
+            int tx = World.toTile(camX);
+            int ty = World.toTile(camY);
+            titleLabel.setText("Cam " + (screenId + 1) + (pinned ? " [PIN]" : "") + " (" + tx + "," + ty + ")");
+        }
+
+        // Keep snapped window fitted to viewport changes.
+        if (snapped) {
+            applySnapBounds();
+        }
+
+        // Unpinned unfocused windows fade only slightly while playing normally.
+        float targetAlpha = (pinned || hovered || interacting)
+                ? 1f
+                : Mathf.clamp(Core.settings.getInt("virtualscreens.opacity", 85) / 100f, 0.2f, 1f);
+        color.a = Mathf.lerp(color.a, targetAlpha, Math.min(1f, delta * 10f));
+
+        if (!statusText.isEmpty()) {
+            overlayLabel.setText(statusText);
+        } else {
+            overlayLabel.setText(String.format("%.1fx", zoom));
+        }
+    }
+
+    public void renderVirtualFrame() {
+        int vw = Math.max(VirtualCameraRenderer.MIN_WIDTH, Math.round(viewport.getWidth()));
+        int vh = Math.max(VirtualCameraRenderer.MIN_HEIGHT, Math.round(viewport.getHeight()));
+        cameraRenderer.render(camX, camY, zoom, vw, vh);
+    }
+
+    public void dispose() {
+        releaseScrollFocus();
+        cameraRenderer.dispose();
+    }
+
+    private void handleViewportClick(float localX, float localY) {
+        if (Vars.world == null || viewport.getWidth() <= 0f || viewport.getHeight() <= 0f) return;
+
+        float nx = (localX / viewport.getWidth()) - 0.5f;
+        float ny = (localY / viewport.getHeight()) - 0.5f;
+        float worldW = viewport.getWidth() / zoom;
+        float worldH = viewport.getHeight() / zoom;
+        float wx = camX + nx * worldW;
+        float wy = camY + ny * worldH;
+
+        Tile tile = Vars.world.tileWorld(wx, wy);
+        if (tile == null) return;
+
+        Building build = tile.build;
+        if (build != null) {
+            String info = build.block.localizedName + " (" + (int) build.health + "/" + (int) build.maxHealth + ")";
+            if (build.items != null && build.items.total() > 0) {
+                info += " | items: " + build.items.total();
+            }
+            if (build.power != null && build.block.consPower != null) {
+                info += " | pwr: " + Math.round(build.power.status * 100f) + "%";
+            }
+            showStatus(info);
+
+            // Allow client-side block config selection for player's own team blocks.
+            if (Vars.player != null && build.team == Vars.player.team() && build.block.configurable && Vars.control != null && Vars.control.input != null) {
+                Vars.control.input.config.showConfig(build);
+            }
+        } else {
+            showStatus(tile.floor().localizedName + " (" + tile.x + "," + tile.y + ")");
+        }
+    }
+
+    private class ViewportElement extends Element {
+        ViewportElement() {
+            touchable = Touchable.enabled;
+            addListener(new InputListener() {
+                float lastX, lastY;
+                boolean rightDragging = false;
+
+                @Override
+                public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                    if (button == KeyCode.mouseRight) {
+                        if (pinned) return false;
+                        rightDragging = true;
+                        interacting = true;
+                        lastX = x;
+                        lastY = y;
+                        toFront();
+                        claimScrollFocus();
+                        return true;
+                    }
+                    if (button == KeyCode.mouseLeft) {
+                        toFront();
+                        claimScrollFocus();
+                        handleViewportClick(x, y);
+                        return true;
+                    }
+                    return false;
+                }
+
+                @Override
+                public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                    if (!rightDragging || pinned) return;
+                    float dx = x - lastX;
+                    float dy = y - lastY;
+                    lastX = x;
+                    lastY = y;
+
+                    // Manual pan breaks player-follow mode.
+                    if (followPlayerId != -1) {
+                        followPlayerId = -1;
+                        playerButton.setText("Player");
+                        playerButton.setColor(Color.white);
+                    }
+                    camX -= dx / zoom;
+                    camY -= dy / zoom;
+                }
+
+                @Override
+                public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                    if (button == KeyCode.mouseRight) {
+                        rightDragging = false;
+                        interacting = false;
+                    }
+                }
+
+                @Override
+                public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
+                    float factor = amountY > 0 ? 0.85f : 1.18f;
+                    zoom = Mathf.clamp(zoom * factor, 0.25f, 8f);
+                    return true;
+                }
+            });
+        }
+
+        @Override
+        public void draw() {
+            TextureRegion region = cameraRenderer.getRegion();
+            if (cameraRenderer.hasFrame() && region != null && region.texture != null) {
+                Draw.color(Color.white, parentAlpha * VirtualScreenWindow.this.color.a);
+                Draw.rect(region, x + width / 2f, y + height / 2f, width, height);
+            } else {
+                Draw.color(0.05f, 0.06f, 0.09f, parentAlpha * VirtualScreenWindow.this.color.a);
+                Tex.whiteui.draw(x, y, width, height);
+            }
+            Draw.color();
+        }
+    }
+
+    private class ResizeHandle extends Element {
+        boolean handleHovered = false;
+
+        ResizeHandle() {
+            touchable = Touchable.enabled;
+            addListener(new InputListener() {
+                float startX, startY, startW, startH, startWinX, startWinY;
+                boolean resizing = false;
+
+                @Override
+                public void enter(InputEvent event, float x, float y, int pointer, Element fromActor) {
+                    if (pointer != -1) return;
+                    handleHovered = true;
+                }
+
+                @Override
+                public void exit(InputEvent event, float x, float y, int pointer, Element toActor) {
+                    if (pointer != -1) return;
+                    handleHovered = false;
+                }
+
+                @Override
+                public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                    if (button != KeyCode.mouseLeft) return false;
+                    event.stop();
+                    startX = event.stageX;
+                    startY = event.stageY;
+                    startW = VirtualScreenWindow.this.getWidth();
+                    startH = VirtualScreenWindow.this.getHeight();
+                    startWinX = VirtualScreenWindow.this.x;
+                    startWinY = VirtualScreenWindow.this.y;
+                    resizing = true;
+                    interacting = true;
+                    toFront();
+                    claimScrollFocus();
+                    return true;
+                }
+
+                @Override
+                public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                    if (!resizing) return;
+                    float dx = event.stageX - startX;
+                    float dy = event.stageY - startY;
+                    if (snapped) {
+                        float maxSnapW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Core.graphics.getWidth() * 0.65f);
+                        float newW = Mathf.clamp(startW - dx, MIN_WINDOW_W, Math.max(MIN_WINDOW_W, maxSnapW));
+                        float newRatio = newW / Math.max(1f, Core.graphics.getWidth());
+                        Core.settings.put("virtualscreens.splitRatio", Math.round(Mathf.clamp(newRatio, 0.2f, 0.65f) * 100f));
+                        applySnapBounds();
+                        VirtualScreenWindow.this.invalidateHierarchy();
+                        VirtualScreenWindow.this.validate();
+                        return;
+                    }
+                    float maxW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Core.graphics.getWidth() - startWinX);
+                    float maxH = Math.min(VirtualCameraRenderer.MAX_HEIGHT, startWinY + startH);
+                    float newW = Mathf.clamp(startW + dx, MIN_WINDOW_W, Math.max(MIN_WINDOW_W, maxW));
+                    float newH = Mathf.clamp(startH - dy, MIN_WINDOW_H, Math.max(MIN_WINDOW_H, maxH));
+                    float newY = startWinY + (startH - newH);
+                    VirtualScreenWindow.this.setBounds(startWinX, newY, newW, newH);
+                    VirtualScreenWindow.this.invalidateHierarchy();
+                    VirtualScreenWindow.this.validate();
+                }
+
+                @Override
+                public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                    resizing = false;
+                    interacting = false;
+                }
+            });
+        }
+
+        @Override
+        public void draw() {
+            float alpha = (handleHovered || interacting ? 1.0f : 0.72f) * parentAlpha * VirtualScreenWindow.this.color.a;
+            Draw.color(0.75f, 0.87f, 1f, alpha);
+            Lines.stroke(1.8f);
+            // Clean diagonal corner grip lines inside the bottom-right handle.
+            Lines.line(x + width - 16f, y + 3f, x + width - 3f, y + 16f);
+            Lines.line(x + width - 11f, y + 3f, x + width - 3f, y + 11f);
+            Lines.line(x + width - 6f, y + 3f, x + width - 3f, y + 6f);
+            Draw.reset();
+        }
+    }
+}

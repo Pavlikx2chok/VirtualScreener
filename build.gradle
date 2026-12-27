@@ -1,0 +1,42 @@
+plugins {
+    id 'java'
+}
+
+group = 'virtualscreens'
+version = '1.0.3'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.xpdustry.com/mindustry/' }
+    maven { url = 'https://jitpack.io' }
+}
+
+dependencies {
+    compileOnly 'com.github.Anuken.Mindustry:core:v160.9'
+    compileOnly 'com.github.Anuken.Arc:arc-core:v160.9'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+jar {
+    archiveBaseName.set('VirtualScreener')
+    archiveClassifier.set('')
+    from(rootDir) {
+        include 'mod.hjson'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.register('deploy', Copy) {
+    dependsOn jar
+    from jar.archiveFile
+    into layout.buildDirectory.dir('deploy')
+}
