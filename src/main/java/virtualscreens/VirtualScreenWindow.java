@@ -62,6 +62,8 @@ public class VirtualScreenWindow extends Table {
     private boolean minimized = false;
     private float fullX, fullY, fullW, fullH;
     private Table header, divider, body;
+    /** Set while this camera is shown in a desktop window instead of in the game. */
+    private ExperimentalPopout popout;
 
     private String statusText = "";
     private float statusTimer = 0f;
@@ -73,6 +75,7 @@ public class VirtualScreenWindow extends Table {
     private final TextButton pinButton;
     private final TextButton playerButton;
     private final TextButton snapButton;
+    private final TextButton popoutButton;
     private final ViewportElement viewport;
 
     public VirtualScreenWindow(int screenId, VirtualScreenManager manager, float startX, float startY) {
@@ -127,11 +130,14 @@ public class VirtualScreenWindow extends Table {
 
         snapButton = makeHeaderButton("Snap", this::toggleSnap);
 
+        popoutButton = makeHeaderButton("Pop out", this::popOut);
+
         TextButton closeButton = makeHeaderButton("X", () -> manager.removeWindow(this));
         closeButton.setColor(Color.scarlet);
 
         // Rebuilt when the setting changes, so a removed button leaves no gap.
         boolean[] showFollow = {assistEnabled()};
+        boolean[] showPopout = {VirtualScreenManager.popoutsEnabled()};
         Runnable layoutHeader = () -> {
             header.clearChildren();
             header.add(titleLabel).growX().minWidth(0f).left().padLeft(8f).padRight(6f);
@@ -140,12 +146,17 @@ public class VirtualScreenWindow extends Table {
                 header.add(playerButton).height(BUTTON_H).minWidth(80f).padRight(4f);
             }
             header.add(snapButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+            if (showPopout[0]) {
+                header.add(popoutButton).height(BUTTON_H).minWidth(76f).padRight(4f);
+            }
             header.add(closeButton).width(32f).height(BUTTON_H).padRight(4f);
         };
         layoutHeader.run();
         header.update(() -> {
-            if (showFollow[0] != assistEnabled()) {
-                showFollow[0] = assistEnabled();
+            boolean follow = assistEnabled(), popouts = VirtualScreenManager.popoutsEnabled();
+            if (showFollow[0] != follow || showPopout[0] != popouts) {
+                showFollow[0] = follow;
+                showPopout[0] = popouts;
                 layoutHeader.run();
             }
         });
@@ -443,9 +454,63 @@ public class VirtualScreenWindow extends Table {
         playerButton.setColor(Color.white);
     }
 
+    /** Moves the camera into its own desktop window and hides the one in the game. */
+    public void popOut() {
+        if (popout != null || !ExperimentalPopout.isSupported()) return;
+        closeFollowMenu();
+        releaseScrollFocus();
+        hovered = false;
+        interacting = false;
+        popout = new ExperimentalPopout(titleLabel.getText().toString(), Math.round(getWidth()), Math.round(getHeight()),
+                new ExperimentalPopout.Listener() {
+                    @Override
+                    public void panned(float dx, float dy) {
+                        pan(dx, dy);
+                    }
+
+                    @Override
+                    public void zoomed(boolean in) {
+                        zoomBy(in);
+                    }
+
+                    @Override
+                    public void closed() {
+                        popIn();
+                    }
+                });
+        popout.setShown(!minimized);
+        visible = minimized;
+    }
+
+    /** Closes the desktop window and shows the camera in the game again. */
+    public void popIn() {
+        if (popout == null) return;
+        popout.dispose();
+        popout = null;
+        visible = true;
+    }
+
+    /** Moves the camera by a drag of this many view pixels. */
+    private void pan(float dx, float dy) {
+        if (pinned) return;
+        // Manual pan breaks player-follow mode.
+        if (followPlayerId != -1) {
+            stopFollowing();
+        }
+        camX -= dx / zoom;
+        camY -= dy / zoom;
+    }
+
+    private void zoomBy(boolean in) {
+        zoom = Mathf.clamp(zoom * (in ? 1.18f : 0.85f), 0.25f, 8f);
+    }
+
     /** Collapses the window into a small tab while cameras are hidden, or restores it. */
     public void setMinimized(boolean minimize) {
         if (minimize == minimized) return;
+        // The tab is shown in the game even for a camera that is in a desktop window.
+        visible = minimize || popout == null;
+        if (popout != null) popout.setShown(!minimize);
         if (minimize) {
             closeFollowMenu();
             releaseScrollFocus();
@@ -558,14 +623,34 @@ public class VirtualScreenWindow extends Table {
     }
 
     public void renderVirtualFrame() {
+        if (popout != null) {
+            renderPopoutFrame();
+            return;
+        }
         int vw = Math.max(VirtualCameraRenderer.MIN_WIDTH, Math.round(viewport.getWidth()));
         int vh = Math.max(VirtualCameraRenderer.MIN_HEIGHT, Math.round(viewport.getHeight()));
         cameraRenderer.render(camX, camY, zoom, vw, vh);
     }
 
+    private void renderPopoutFrame() {
+        // Skip a refresh rather than draw images faster than the desktop can show them.
+        if (!popout.isReady()) return;
+        // Show the image from the last refresh, which the GPU has most likely finished by now.
+        if (cameraRenderer.hasFrame()) {
+            popout.showImage(cameraRenderer.readPixels(), cameraRenderer.getWidth(), cameraRenderer.getHeight(),
+                    titleLabel.getText().toString());
+        }
+
+        int width = Math.max(1, popout.getViewWidth()), height = Math.max(1, popout.getViewHeight());
+        // Desktop windows can be larger than the biggest camera image. Shrink it evenly, so it is not stretched.
+        float shrink = Math.min(1f, Math.min((float) VirtualCameraRenderer.MAX_WIDTH / width, (float) VirtualCameraRenderer.MAX_HEIGHT / height));
+        cameraRenderer.render(camX, camY, zoom * shrink, Math.round(width * shrink), Math.round(height * shrink));
+    }
+
     public void dispose() {
         closeFollowMenu();
         releaseScrollFocus();
+        popIn();
         cameraRenderer.dispose();
     }
 
@@ -647,13 +732,7 @@ public class VirtualScreenWindow extends Table {
                     float dy = y - lastY;
                     lastX = x;
                     lastY = y;
-
-                    // Manual pan breaks player-follow mode.
-                    if (followPlayerId != -1) {
-                        stopFollowing();
-                    }
-                    camX -= dx / zoom;
-                    camY -= dy / zoom;
+                    pan(dx, dy);
                 }
 
                 @Override
@@ -666,8 +745,7 @@ public class VirtualScreenWindow extends Table {
 
                 @Override
                 public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
-                    float factor = amountY > 0 ? 0.85f : 1.18f;
-                    zoom = Mathf.clamp(zoom * factor, 0.25f, 8f);
+                    zoomBy(amountY <= 0);
                     return true;
                 }
             });

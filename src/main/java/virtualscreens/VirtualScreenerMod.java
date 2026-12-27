@@ -54,6 +54,8 @@ public class VirtualScreenerMod extends Mod {
         // Also covers switching straight from one server to another.
         Events.on(EventType.ClientServerConnectEvent.class, e -> applyMultiplayerPrecautions());
         Events.on(EventType.ResetEvent.class, e -> manager.clearAll());
+        // An open desktop window would keep the game process running after it quits.
+        Events.on(EventType.DisposeEvent.class, e -> manager.clearAll());
 
         Log.info("[VirtualScreener] Initialized (client-side).");
     }

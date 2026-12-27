@@ -15,7 +15,7 @@ All sources are in `src/main/java/virtualscreens/`.
 | `VirtualCameraRenderer.java` | Renders one world view into an off-screen framebuffer |
 | `BlockViewSwap.java` | Gives cameras their own visible-block lists (private game fields, by reflection) |
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
-| `ExperimentalPopout.java` | Optional Swing window; shows text only, not the camera image |
+| `ExperimentalPopout.java` | Shows one camera in its own desktop window (Swing); used when the popout setting is on |
 
 `bundles/bundle.properties` holds setting names and warning text.
 `mod.hjson` is the mod metadata. `build.gradle` holds the game and Arc dependencies.

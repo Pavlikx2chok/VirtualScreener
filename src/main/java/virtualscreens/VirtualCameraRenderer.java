@@ -3,6 +3,7 @@ package virtualscreens;
 import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.GL20;
+import arc.graphics.Gl;
 import arc.graphics.Texture;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
@@ -20,6 +21,10 @@ import mindustry.gen.Groups;
 import mindustry.graphics.CacheLayer;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Shaders;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 
 /**
  * Renders an independent Mindustry world view into an off-screen FrameBuffer
@@ -39,6 +44,8 @@ public class VirtualCameraRenderer implements Disposable {
     private final Mat prevTrans = new Mat();
     private final Color prevColor = new Color();
 
+    /** Reused by {@link #readPixels()}. */
+    private ByteBuffer pixels;
     private int fboWidth = 0;
     private int fboHeight = 0;
     private boolean hasFrame = false;
@@ -78,6 +85,23 @@ public class VirtualCameraRenderer implements Disposable {
         fboWidth = w;
         fboHeight = h;
         hasFrame = false;
+    }
+
+    /** Reads the last frame back from the GPU as RGBA pixels, bottom row first. */
+    public IntBuffer readPixels() {
+        int bytes = fboWidth * fboHeight * 4;
+        if (pixels == null || pixels.capacity() != bytes) {
+            pixels = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        }
+        pixels.clear();
+        fbo.begin();
+        try {
+            Gl.pixelStorei(Gl.packAlignment, 1);
+            Gl.readPixels(0, 0, fboWidth, fboHeight, Gl.rgba, Gl.unsignedByte, pixels);
+        } finally {
+            fbo.end();
+        }
+        return pixels.asIntBuffer();
     }
 
     /**

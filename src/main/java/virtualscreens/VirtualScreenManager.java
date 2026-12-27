@@ -20,8 +20,8 @@ public class VirtualScreenManager {
     private static boolean renderingDisabled = false;
 
     private final Seq<VirtualScreenWindow> windows = new Seq<>();
-    private final ExperimentalPopout popout = new ExperimentalPopout();
     private boolean screensVisible = true;
+    private boolean popoutsWereOn = false;
     private long lastFrameNanos = 0L;
     /** Camera refreshes that are due. Grows with time and drops by one per refresh. */
     private float refreshesDue = 0f;
@@ -62,6 +62,7 @@ public class VirtualScreenManager {
         windows.add(win);
         Vars.ui.hudGroup.addChild(win);
         win.toFront();
+        if (popoutsEnabled()) win.popOut();
     }
 
     public void removeWindow(VirtualScreenWindow win) {
@@ -89,7 +90,6 @@ public class VirtualScreenManager {
         }
         windows.clear();
         screensVisible = true;
-        popout.close();
         nextId = 0;
         renderErrorLogged = false;
         renderingDisabled = false;
@@ -98,14 +98,13 @@ public class VirtualScreenManager {
     /** Called on postDraw trigger. */
     public void onPostDraw() {
         if (renderingDisabled || isRenderingVirtual || !screensVisible || windows.isEmpty()) {
-            if (popout.isOpen() && (!Core.settings.getBool("virtualscreens.popout", false) || windows.isEmpty())) {
-                popout.close();
-            }
             return;
         }
         if (Vars.state == null || !Vars.state.isGame()) {
             return;
         }
+
+        applyPopoutSetting();
 
         float delta = Time.delta / 60f;
         for (VirtualScreenWindow win : windows) {
@@ -116,12 +115,21 @@ public class VirtualScreenManager {
         }
 
         refreshCameras();
+    }
 
-        // Optional experimental OS window popout showing screen 0.
-        if (Core.settings.getBool("virtualscreens.popout", false)) {
-            popout.update(windows.first());
-        } else if (popout.isOpen()) {
-            popout.close();
+    /** Whether cameras open in their own desktop windows. */
+    public static boolean popoutsEnabled() {
+        return Core.settings.getBool("virtualscreens.popout", false) && ExperimentalPopout.isSupported();
+    }
+
+    /** Moves every camera out of or back into the game when the setting is changed. */
+    private void applyPopoutSetting() {
+        boolean on = popoutsEnabled();
+        if (on == popoutsWereOn) return;
+        popoutsWereOn = on;
+        for (VirtualScreenWindow win : windows) {
+            if (on) win.popOut();
+            else win.popIn();
         }
     }
 
