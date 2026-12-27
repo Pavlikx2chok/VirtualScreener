@@ -75,10 +75,7 @@ public class VirtualScreenManager {
         if (windows.isEmpty()) return;
         screensVisible = !screensVisible;
         for (VirtualScreenWindow win : windows) {
-            win.visible = screensVisible;
-            if (!screensVisible) {
-                win.releaseScrollFocus();
-            }
+            win.setMinimized(!screensVisible);
         }
     }
 

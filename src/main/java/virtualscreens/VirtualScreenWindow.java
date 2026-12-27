@@ -37,6 +37,8 @@ public class VirtualScreenWindow extends Table {
     private static final float HEADER_H = 38f;
     private static final float BUTTON_H = 30f;
     private static final float RESIZE_SIZE = 22f;
+    private static final float TAB_W = 150f;
+    private static final float TAB_H = 30f;
 
     private static final Color BORDER_IDLE = new Color(0.32f, 0.36f, 0.45f, 0.9f);
     private static final Color BORDER_HOVER = new Color(0.56f, 0.79f, 0.98f, 0.95f);
@@ -57,6 +59,9 @@ public class VirtualScreenWindow extends Table {
     private boolean interacting = false;
     private int followPlayerId = -1;
     private Table followMenu;
+    private boolean minimized = false;
+    private float fullX, fullY, fullW, fullH;
+    private Table header, divider, body;
 
     private String statusText = "";
     private float statusTimer = 0f;
@@ -118,7 +123,7 @@ public class VirtualScreenWindow extends Table {
 
         pinButton = makeHeaderButton("Pin", this::togglePin);
 
-        playerButton = makeHeaderButton("Player", this::toggleFollowMenu);
+        playerButton = makeHeaderButton("Free cam", this::onFollowButton);
 
         snapButton = makeHeaderButton("Snap", this::toggleSnap);
 
@@ -132,7 +137,7 @@ public class VirtualScreenWindow extends Table {
             header.add(titleLabel).growX().minWidth(0f).left().padLeft(8f).padRight(6f);
             header.add(pinButton).height(BUTTON_H).minWidth(64f).padRight(4f);
             if (showFollow[0]) {
-                header.add(playerButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+                header.add(playerButton).height(BUTTON_H).minWidth(80f).padRight(4f);
             }
             header.add(snapButton).height(BUTTON_H).minWidth(68f).padRight(4f);
             header.add(closeButton).width(32f).height(BUTTON_H).padRight(4f);
@@ -179,15 +184,16 @@ public class VirtualScreenWindow extends Table {
             }
         });
 
+        this.header = header;
         add(header).growX().height(HEADER_H).row();
 
         // Thin divider line between header and viewport.
-        Table divider = new Table(Tex.whiteui);
+        Table divider = this.divider = new Table(Tex.whiteui);
         divider.setColor(0.26f, 0.30f, 0.38f, 0.85f);
         add(divider).growX().height(1f).row();
 
         // Viewport + status pill + corner resize handle stacked cleanly.
-        Table body = new Table();
+        Table body = this.body = new Table();
         viewport = new ViewportElement();
         body.add(viewport).grow();
 
@@ -212,6 +218,10 @@ public class VirtualScreenWindow extends Table {
 
         add(body).grow().pad(2f);
 
+        update(() -> {
+            if (minimized) placeTab();
+        });
+
         // Keep overlay badge and resize handle synced to body bounds.
         body.update(() -> {
             overlayWrap.setBounds(0f, 0f, body.getWidth(), body.getHeight());
@@ -230,7 +240,7 @@ public class VirtualScreenWindow extends Table {
     }
 
     private void claimScrollFocus() {
-        if (Core.scene != null && viewport != null && visible) {
+        if (Core.scene != null && viewport != null && !minimized) {
             Core.scene.setScrollFocus(viewport);
         }
     }
@@ -317,6 +327,16 @@ public class VirtualScreenWindow extends Table {
         return Vars.fogControl.isVisible(Vars.player.team(), target.x, target.y);
     }
 
+    /** Stops following if a player is being followed, otherwise opens or closes the player list. */
+    private void onFollowButton() {
+        if (followPlayerId != -1) {
+            stopFollowing();
+            showStatus("Free camera");
+            return;
+        }
+        toggleFollowMenu();
+    }
+
     private void toggleFollowMenu() {
         if (followMenu != null && followMenu.parent != null) {
             closeFollowMenu();
@@ -331,7 +351,6 @@ public class VirtualScreenWindow extends Table {
 
         Table list = new Table();
         list.defaults().growX().minWidth(180f).pad(1f);
-        addMenuButton(list, "Free camera", () -> followPlayer(null));
 
         Team lastTeam = null;
         for (Player player : players) {
@@ -340,6 +359,11 @@ public class VirtualScreenWindow extends Table {
                 list.add(lastTeam.localized()).color(lastTeam.color).left().padTop(6f).row();
             }
             addMenuButton(list, player.name, () -> followPlayer(player));
+        }
+
+        if (players.isEmpty()) {
+            showStatus("No players to follow");
+            return;
         }
 
         ScrollPane pane = new ScrollPane(list);
@@ -364,7 +388,7 @@ public class VirtualScreenWindow extends Table {
                 Element hit = Core.scene.hit(Core.input.mouseX(), Core.input.mouseY(), true);
                 clickedOutside = hit == null || (!hit.isDescendantOf(menu) && !hit.isDescendantOf(playerButton));
             }
-            if (clickedOutside || getScene() == null || !visible || !assistEnabled() || Core.scene.hasDialog()) {
+            if (clickedOutside || getScene() == null || minimized || !assistEnabled() || Core.scene.hasDialog()) {
                 closeFollowMenu();
             } else {
                 menu.toFront();
@@ -401,26 +425,61 @@ public class VirtualScreenWindow extends Table {
         followMenu = null;
     }
 
-    /** Follows the given player, or returns to the free camera when null. */
+    /** Follows the given player, if that is still allowed. */
     private void followPlayer(Player target) {
-        if (target == null || !canFollow(target)) {
-            stopFollowing();
-            showStatus("Free camera");
-            return;
-        }
+        if (!canFollow(target)) return;
         followPlayerId = target.id;
         pinned = false;
         pinButton.setText("Pin");
         pinButton.setColor(Color.white);
-        playerButton.setText("Follow");
+        playerButton.setText("Following");
         playerButton.setColor(Color.cyan);
         showStatus("Following " + target.name);
     }
 
     private void stopFollowing() {
         followPlayerId = -1;
-        playerButton.setText("Player");
+        playerButton.setText("Free cam");
         playerButton.setColor(Color.white);
+    }
+
+    /** Collapses the window into a small tab while cameras are hidden, or restores it. */
+    public void setMinimized(boolean minimize) {
+        if (minimize == minimized) return;
+        if (minimize) {
+            closeFollowMenu();
+            releaseScrollFocus();
+            hovered = false;
+            interacting = false;
+            fullX = x;
+            fullY = y;
+            fullW = getWidth();
+            fullH = getHeight();
+            minimized = true;
+            color.a = 1f;
+
+            clearChildren();
+            TextButton tab = makeHeaderButton("Cam " + (screenId + 1) + " (hidden)", manager::toggleVisibility);
+            add(tab).grow();
+            setSize(TAB_W, TAB_H);
+            placeTab();
+        } else {
+            minimized = false;
+            clearChildren();
+            add(header).growX().height(HEADER_H).row();
+            add(divider).growX().height(1f).row();
+            add(body).grow().pad(2f);
+            setBounds(fullX, fullY, fullW, fullH);
+            applySnapBounds();
+            invalidateHierarchy();
+        }
+    }
+
+    /** Tabs stack down the right edge, one slot per camera, so they never overlap. */
+    private void placeTab() {
+        int slot = Math.max(0, manager.getWindows().indexOf(this, true));
+        setPosition(Core.graphics.getWidth() - TAB_W - 10f,
+                Core.graphics.getHeight() - 120f - slot * (TAB_H + 4f));
     }
 
     public void toggleSnap() {

@@ -2,7 +2,7 @@
 
 A client-side Java mod for Mindustry (v160.9) that adds up to 4 picture-in-picture
 camera windows for watching builds, units, factories or map areas.
-F8 shows/hides the windows, F9 adds one.
+F8 hides the windows (they collapse into small tabs) or restores them, F9 adds one.
 
 ## Layout
 
@@ -21,7 +21,7 @@ All sources are in `src/main/java/virtualscreens/`.
 
 ## After every change to the mod
 
-1. Raise the patch version by 0.0.1 (for example 1.0.7 to 1.0.8) in **both**
+1. Raise the patch version by 0.0.1 (for example 1.0.8 to 1.0.9) in **both**
    `mod.hjson` (`version`) and `build.gradle` (`version`). They must match.
 2. Rebuild: `./gradlew clean deploy`
 3. Check that the build succeeds and `build/deploy/VirtualScreener-<version>.jar` exists.
