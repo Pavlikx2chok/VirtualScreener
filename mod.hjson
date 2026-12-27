@@ -1,8 +1,22 @@
 name: "virtual-screener"
 displayName: "Virtual Screener"
 author: "pavlo"
-description: "Client-side PiP virtual camera windows to monitor builds, units, factories, or map areas in real time."
-version: "1.0.11"
+subtitle: "Watch several parts of the map at once"
+description:
+'''
+Adds up to 4 live camera windows, so you can keep an eye on a factory, a front line or a build while you play somewhere else.
+
+Controls
+F9 adds a camera at your current view, F8 hides or shows them all. Both keys can be changed in the controls settings.
+Right-drag inside a window to move the camera and scroll to zoom. Drag the title bar to move the window and its corner to resize it.
+
+Features
+Pin a window in place, snap it to the side of the screen, or move cameras to separate desktop windows (experimental).
+Refresh rate and opacity can be changed in the settings.
+
+Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
+'''
+version: "1.0.12"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

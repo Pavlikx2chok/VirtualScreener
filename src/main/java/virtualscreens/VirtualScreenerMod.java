@@ -2,7 +2,6 @@ package virtualscreens;
 
 import arc.Core;
 import arc.Events;
-import arc.graphics.Color;
 import arc.input.KeyBind;
 import arc.input.KeyCode;
 import arc.math.Mathf;
@@ -12,8 +11,6 @@ import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
 import arc.scene.ui.Button;
 import arc.scene.ui.ImageButton;
-import arc.scene.ui.Label;
-import arc.scene.ui.TextButton;
 import arc.scene.ui.layout.Table;
 import arc.util.Log;
 import mindustry.Vars;
@@ -21,7 +18,6 @@ import mindustry.game.EventType;
 import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustry.mod.Mod;
-import mindustry.ui.Styles;
 import mindustry.ui.dialogs.SettingsMenuDialog;
 
 /**
@@ -137,40 +133,41 @@ public class VirtualScreenerMod extends Mod {
     private void attachHudControls() {
         if (Vars.ui == null || Vars.ui.hudGroup == null) return;
 
-        hudControlTable = new Table(Styles.black6);
+        hudControlTable = new Table(CameraUi.fill(CameraUi.PANEL));
         hudControlTable.touchable = Touchable.enabled;
-        hudControlTable.margin(4f);
+        hudControlTable.margin(3f);
 
-        Label grip = new Label("::", Styles.outlineLabel);
-        grip.setColor(Color.lightGray);
-        grip.setFontScale(0.85f);
+        // Dots that mark the bar as draggable.
+        Table grip = new Table();
         grip.touchable = Touchable.disabled;
+        for (int i = 0; i < 6; i++) {
+            grip.image().size(3f).pad(1.5f).color(CameraUi.TEXT_DIM);
+            if (i % 2 == 1) grip.row();
+        }
 
-        TextButton addBtn = new TextButton("+Cam", Styles.flatBordert);
-        addBtn.getLabel().setFontScale(0.80f);
-        addBtn.getLabelCell().padLeft(5f).padRight(5f);
-        addBtn.clicked(manager::spawnWindow);
+        ImageButton addBtn = CameraUi.iconButton(Icon.addSmall, () -> Core.bundle.get("virtualscreens.add"), manager::spawnWindow);
+        addBtn.update(() -> addBtn.setDisabled(manager.getWindows().size >= VirtualScreenManager.MAX_SCREENS));
 
         // Open eye while cameras are shown, crossed-out and highlighted while hidden.
-        ImageButton visBtn = new ImageButton(new ImageButton.ImageButtonStyle(Styles.defaulti));
-        visBtn.getStyle().imageUp = Icon.eyeSmall;
-        visBtn.resizeImage(20f);
-        visBtn.clicked(manager::toggleVisibility);
+        ImageButton visBtn = CameraUi.iconButton(Icon.eyeSmall,
+                () -> Core.bundle.get(manager.isScreensVisible() ? "virtualscreens.hide" : "virtualscreens.show"), manager::toggleVisibility);
         visBtn.update(() -> {
             boolean hidden = !manager.isScreensVisible();
+            visBtn.setChecked(hidden);
             visBtn.getStyle().imageUp = hidden ? Icon.eyeOffSmall : Icon.eyeSmall;
-            visBtn.getImage().setColor(hidden ? Pal.accent : Color.white);
             visBtn.setDisabled(manager.getWindows().isEmpty());
-            if (visBtn.isDisabled()) visBtn.getImage().setColor(Color.gray);
         });
 
-        hudControlTable.add(grip).padLeft(3f).padRight(5f);
-        hudControlTable.add(addBtn).height(28f).minWidth(54f).padRight(3f);
-        hudControlTable.add(visBtn).height(28f).minWidth(44f);
+        hudControlTable.add(grip).padLeft(5f).padRight(6f);
+        hudControlTable.label(() -> manager.getWindows().size + "/" + VirtualScreenManager.MAX_SCREENS)
+                .color(CameraUi.TEXT_DIM).padRight(4f).get().touchable = Touchable.disabled;
+        hudControlTable.add(addBtn).size(CameraUi.BUTTON_SIZE);
+        hudControlTable.add(visBtn).size(CameraUi.BUTTON_SIZE);
         hudControlTable.pack();
 
-        float defaultX = 180f;
-        float defaultY = Math.max(8f, Core.graphics.getHeight() - hudControlTable.getHeight() - 8f);
+        // The left edge at mid-height is free of the game's own HUD.
+        float defaultX = 0f;
+        float defaultY = Core.graphics.getHeight() * 0.5f;
         float savedX = Core.settings.getFloat("virtualscreens.barX", defaultX);
         float savedY = Core.settings.getFloat("virtualscreens.barY", defaultY);
         hudControlTable.setPosition(

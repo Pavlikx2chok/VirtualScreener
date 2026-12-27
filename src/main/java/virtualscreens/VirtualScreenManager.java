@@ -26,7 +26,6 @@ public class VirtualScreenManager {
     /** Camera refreshes that are due. Grows with time and drops by one per refresh. */
     private float refreshesDue = 0f;
     private int nextRefresh = 0;
-    private int nextId = 0;
 
     public static void reportRenderError(Throwable t) {
         if (!renderErrorLogged) {
@@ -49,7 +48,7 @@ public class VirtualScreenManager {
             return;
         }
         if (windows.size >= MAX_SCREENS) {
-            Vars.ui.showInfoToast("Max " + MAX_SCREENS + " virtual screens reached.", 2f);
+            Vars.ui.showInfoToast(Core.bundle.format("virtualscreens.max", MAX_SCREENS), 2f);
             return;
         }
         float x = Core.camera != null ? Core.camera.position.x : 0f;
@@ -58,11 +57,22 @@ public class VirtualScreenManager {
         if (!screensVisible) {
             toggleVisibility();
         }
-        VirtualScreenWindow win = new VirtualScreenWindow(nextId++, this, x, y);
+        VirtualScreenWindow win = new VirtualScreenWindow(freeId(), this, x, y);
         windows.add(win);
         Vars.ui.hudGroup.addChild(win);
         win.toFront();
         if (popoutsEnabled()) win.popOut();
+    }
+
+    /** The lowest camera number not in use, so closing and adding cameras keeps them at 1 to 4. */
+    private int freeId() {
+        int id = 0;
+        while (isUsed(id)) id++;
+        return id;
+    }
+
+    private boolean isUsed(int id) {
+        return windows.contains(win -> win.getScreenId() == id);
     }
 
     public void removeWindow(VirtualScreenWindow win) {
@@ -90,7 +100,6 @@ public class VirtualScreenManager {
         }
         windows.clear();
         screensVisible = true;
-        nextId = 0;
         renderErrorLogged = false;
         renderingDisabled = false;
     }
