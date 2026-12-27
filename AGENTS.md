@@ -21,7 +21,7 @@ All sources are in `src/main/java/virtualscreens/`.
 
 ## After every change to the mod
 
-1. Raise the patch version by 0.0.1 (for example 1.0.6 to 1.0.7) in **both**
+1. Raise the patch version by 0.0.1 (for example 1.0.7 to 1.0.8) in **both**
    `mod.hjson` (`version`) and `build.gradle` (`version`). They must match.
 2. Rebuild: `./gradlew clean deploy`
 3. Check that the build succeeds and `build/deploy/VirtualScreener-<version>.jar` exists.
@@ -39,8 +39,10 @@ There are no automated tests; behaviour has to be checked in the game.
 - Stay client-side: keep `hidden: true`, add no content and send no network packets.
 - Never reveal what the player's team cannot see. Camera views, click info and
   player-follow must respect fog of war and darkness.
-- Player following and tile inspection stay behind the `virtualscreens.assist` setting,
-  off by default and enabled only after its warning is accepted.
+- "Cheating pre-cautions" (`virtualscreens.precautions`) is on by default. While on, player
+  following and tile inspection are unavailable and their buttons are not shown. Turning it
+  off requires accepting a warning. Joining or hosting multiplayer turns it back on, unless
+  `virtualscreens.precautionsOnMultiplayer` is off.
 - Rendering a camera view must restore the game's camera, scale and `Draw` state.
 - `renderWorldLayers` mirrors the game's `Renderer.draw()`, so new main-view layers do not
   appear in camera views automatically. Compare the two when updating the game version.

@@ -115,20 +115,35 @@ public class VirtualScreenWindow extends Table {
         titleLabel.setAlignment(Align.left);
         titleLabel.setEllipsis(true);
         titleLabel.touchable = Touchable.disabled;
-        header.add(titleLabel).growX().minWidth(0f).left().padLeft(8f).padRight(6f);
 
         pinButton = makeHeaderButton("Pin", this::togglePin);
-        header.add(pinButton).height(BUTTON_H).minWidth(64f).padRight(4f);
 
         playerButton = makeHeaderButton("Player", this::toggleFollowMenu);
-        header.add(playerButton).height(BUTTON_H).minWidth(68f).padRight(4f);
 
         snapButton = makeHeaderButton("Snap", this::toggleSnap);
-        header.add(snapButton).height(BUTTON_H).minWidth(68f).padRight(4f);
 
         TextButton closeButton = makeHeaderButton("X", () -> manager.removeWindow(this));
         closeButton.setColor(Color.scarlet);
-        header.add(closeButton).width(32f).height(BUTTON_H).padRight(4f);
+
+        // Rebuilt when the setting changes, so a removed button leaves no gap.
+        boolean[] showFollow = {assistEnabled()};
+        Runnable layoutHeader = () -> {
+            header.clearChildren();
+            header.add(titleLabel).growX().minWidth(0f).left().padLeft(8f).padRight(6f);
+            header.add(pinButton).height(BUTTON_H).minWidth(64f).padRight(4f);
+            if (showFollow[0]) {
+                header.add(playerButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+            }
+            header.add(snapButton).height(BUTTON_H).minWidth(68f).padRight(4f);
+            header.add(closeButton).width(32f).height(BUTTON_H).padRight(4f);
+        };
+        layoutHeader.run();
+        header.update(() -> {
+            if (showFollow[0] != assistEnabled()) {
+                showFollow[0] = assistEnabled();
+                layoutHeader.run();
+            }
+        });
 
         // Drag window anywhere on the header bar except buttons (uses offset for zero drift).
         header.addListener(new InputListener() {
@@ -290,11 +305,12 @@ public class VirtualScreenWindow extends Table {
         }
     }
 
+    /** Following and inspection are only available with the pre-cautions turned off. */
     private static boolean assistEnabled() {
-        return Core.settings.getBool(VirtualScreenerMod.ASSIST_SETTING, false);
+        return !Core.settings.getBool(VirtualScreenerMod.PRECAUTIONS_SETTING, true);
     }
 
-    /** Needs the opt-in setting. With fog on, other teams' players must also be in sight. */
+    /** Needs the pre-cautions off. With fog on, other teams' players must also be in sight. */
     private boolean canFollow(Player target) {
         if (!assistEnabled()) return false;
         if (!Vars.state.rules.fog || Vars.player == null || target.team() == Vars.player.team()) return true;
@@ -306,10 +322,7 @@ public class VirtualScreenWindow extends Table {
             closeFollowMenu();
             return;
         }
-        if (!assistEnabled()) {
-            showStatus("Enable following in Settings > Virtual Screener");
-            return;
-        }
+        if (!assistEnabled()) return;
 
         // Own team first, then the others by team id.
         Seq<Player> players = new Seq<>();

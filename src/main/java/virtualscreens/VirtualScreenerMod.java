@@ -10,12 +10,15 @@ import arc.scene.Element;
 import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
+import arc.scene.ui.Button;
+import arc.scene.ui.ImageButton;
 import arc.scene.ui.Label;
 import arc.scene.ui.TextButton;
 import arc.scene.ui.layout.Table;
 import arc.util.Log;
 import mindustry.Vars;
 import mindustry.game.EventType;
+import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustry.mod.Mod;
 import mindustry.ui.Styles;
@@ -27,8 +30,12 @@ import mindustry.ui.dialogs.SettingsMenuDialog;
  */
 public class VirtualScreenerMod extends Mod {
     public static final VirtualScreenManager manager = new VirtualScreenManager();
-    /** Player following and tile inspection. Off unless the player opts in. */
-    static final String ASSIST_SETTING = "virtualscreens.assist";
+    /** "Cheating pre-cautions": while on (the default), player following and tile inspection are removed. */
+    static final String PRECAUTIONS_SETTING = "virtualscreens.precautions";
+    /** Whether joining or hosting multiplayer turns the pre-cautions back on. */
+    static final String PRECAUTIONS_RESET_SETTING = "virtualscreens.precautionsOnMultiplayer";
+
+    private boolean wasOnline = false;
 
     private static KeyBind toggleScreensKey;
     private static KeyBind spawnScreenKey;
@@ -43,6 +50,9 @@ public class VirtualScreenerMod extends Mod {
 
         Events.run(EventType.Trigger.postDraw, manager::onPostDraw);
         Events.run(EventType.Trigger.update, this::handleHotkeys);
+        Events.run(EventType.Trigger.update, this::checkMultiplayerStart);
+        // Also covers switching straight from one server to another.
+        Events.on(EventType.ClientServerConnectEvent.class, e -> applyMultiplayerPrecautions());
         Events.on(EventType.ResetEvent.class, e -> manager.clearAll());
 
         Log.info("[VirtualScreener] Initialized (client-side).");
@@ -77,20 +87,36 @@ public class VirtualScreenerMod extends Mod {
             table.sliderPref("virtualscreens.opacity", 85, 20, 100, 5, i -> i + "%");
             table.sliderPref("virtualscreens.splitRatio", 40, 25, 60, 5, i -> i + "%");
 
-            table.pref(new SectionTitle("virtualscreens.section.assist"));
-            table.checkPref(ASSIST_SETTING, false, this::onAssistToggled);
+            table.pref(new SectionTitle("virtualscreens.section.precautions"));
+            table.checkPref(PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
+            table.checkPref(PRECAUTIONS_RESET_SETTING, true);
 
             table.pref(new SectionTitle("virtualscreens.section.experimental"));
             table.checkPref("virtualscreens.popout", false);
         });
     }
 
-    /** Keeps the setting off until the player has accepted the warning. */
-    private void onAssistToggled(boolean enabled) {
-        if (!enabled) return;
-        Core.settings.put(ASSIST_SETTING, false);
-        Vars.ui.showConfirm("@virtualscreens.assist.warning.title", "@virtualscreens.assist.warning.text",
-                () -> Core.settings.put(ASSIST_SETTING, true));
+    /** Keeps the pre-cautions on until the player has accepted the warning. */
+    private void onPrecautionsToggled(boolean enabled) {
+        if (enabled) return;
+        Core.settings.put(PRECAUTIONS_SETTING, true);
+        Vars.ui.showConfirm("@virtualscreens.precautions.warning.title", "@virtualscreens.precautions.warning.text",
+                () -> Core.settings.put(PRECAUTIONS_SETTING, false));
+    }
+
+    /** Turns the pre-cautions back on when a multiplayer session starts, unless the player opted out. */
+    private void applyMultiplayerPrecautions() {
+        if (Core.settings.getBool(PRECAUTIONS_RESET_SETTING, true)) {
+            Core.settings.put(PRECAUTIONS_SETTING, true);
+        }
+    }
+
+    private void checkMultiplayerStart() {
+        boolean online = Vars.net != null && Vars.net.active();
+        if (online && !wasOnline) {
+            applyMultiplayerPrecautions();
+        }
+        wasOnline = online;
     }
 
     /** A heading row in the settings list. Its text comes from the mod bundle. */
@@ -123,10 +149,18 @@ public class VirtualScreenerMod extends Mod {
         addBtn.getLabelCell().padLeft(5f).padRight(5f);
         addBtn.clicked(manager::spawnWindow);
 
-        TextButton visBtn = new TextButton("Eye", Styles.flatBordert);
-        visBtn.getLabel().setFontScale(0.80f);
-        visBtn.getLabelCell().padLeft(5f).padRight(5f);
+        // Open eye while cameras are shown, crossed-out and highlighted while hidden.
+        ImageButton visBtn = new ImageButton(new ImageButton.ImageButtonStyle(Styles.defaulti));
+        visBtn.getStyle().imageUp = Icon.eyeSmall;
+        visBtn.resizeImage(20f);
         visBtn.clicked(manager::toggleVisibility);
+        visBtn.update(() -> {
+            boolean hidden = !manager.isScreensVisible();
+            visBtn.getStyle().imageUp = hidden ? Icon.eyeOffSmall : Icon.eyeSmall;
+            visBtn.getImage().setColor(hidden ? Pal.accent : Color.white);
+            visBtn.setDisabled(manager.getWindows().isEmpty());
+            if (visBtn.isDisabled()) visBtn.getImage().setColor(Color.gray);
+        });
 
         hudControlTable.add(grip).padLeft(3f).padRight(5f);
         hudControlTable.add(addBtn).height(28f).minWidth(54f).padRight(3f);
@@ -193,7 +227,7 @@ public class VirtualScreenerMod extends Mod {
     private boolean isInsideButton(Element actor) {
         Element cur = actor;
         while (cur != null && cur != hudControlTable) {
-            if (cur instanceof TextButton) return true;
+            if (cur instanceof Button) return true;
             cur = cur.parent;
         }
         return false;

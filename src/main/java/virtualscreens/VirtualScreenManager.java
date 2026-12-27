@@ -51,8 +51,11 @@ public class VirtualScreenManager {
         }
         float x = Core.camera != null ? Core.camera.position.x : 0f;
         float y = Core.camera != null ? Core.camera.position.y : 0f;
+        // Adding a camera while hidden would look like nothing happened, so show them all.
+        if (!screensVisible) {
+            toggleVisibility();
+        }
         VirtualScreenWindow win = new VirtualScreenWindow(nextId++, this, x, y);
-        win.visible = screensVisible;
         windows.add(win);
         Vars.ui.hudGroup.addChild(win);
         win.toFront();
@@ -63,9 +66,13 @@ public class VirtualScreenManager {
         win.remove();
         win.dispose();
         windows.remove(win, true);
+        if (windows.isEmpty()) {
+            screensVisible = true;
+        }
     }
 
     public void toggleVisibility() {
+        if (windows.isEmpty()) return;
         screensVisible = !screensVisible;
         for (VirtualScreenWindow win : windows) {
             win.visible = screensVisible;
@@ -81,6 +88,7 @@ public class VirtualScreenManager {
             win.dispose();
         }
         windows.clear();
+        screensVisible = true;
         popout.close();
         nextId = 0;
         renderErrorLogged = false;
