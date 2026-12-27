@@ -1,0 +1,43 @@
+# Virtual Screener
+
+A client-side Java mod for Mindustry (v160.9) that adds up to 4 picture-in-picture
+camera windows for watching builds, units, factories or map areas.
+F8 shows/hides the windows, F9 adds one.
+
+## Layout
+
+All sources are in `src/main/java/virtualscreens/`.
+
+| File | Role |
+| --- | --- |
+| `VirtualScreenerMod.java` | Entry point: keybinds, settings, HUD bar, event hooks |
+| `VirtualScreenManager.java` | Window list, refresh throttling, render error handling |
+| `VirtualCameraRenderer.java` | Renders one world view into an off-screen framebuffer |
+| `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
+| `ExperimentalPopout.java` | Optional Swing window; shows text only, not the camera image |
+
+`mod.hjson` is the mod metadata. `build.gradle` holds the game and Arc dependencies.
+
+## After every change to the mod
+
+1. Raise the patch version by 0.0.1 (for example 1.0.5 to 1.0.6) in **both**
+   `mod.hjson` (`version`) and `build.gradle` (`version`). They must match.
+2. Rebuild: `./gradlew clean deploy`
+3. Check that the build succeeds and `build/deploy/VirtualScreener-<version>.jar` exists.
+
+This applies to changes to code, metadata or the build. Documentation-only edits
+do not need a new version.
+
+The build does not install the mod. To test it, close Mindustry, then replace the old
+`VirtualScreener-*.jar` in `~/.local/share/Mindustry/mods/` with the new one.
+
+There are no automated tests; behaviour has to be checked in the game.
+
+## Rules for the code
+
+- Stay client-side: keep `hidden: true`, add no content and send no network packets.
+- Never reveal what the player's team cannot see. Camera views, click info and
+  player-follow must respect fog of war and darkness.
+- Rendering a camera view must restore the game's camera, scale and `Draw` state.
+- `renderWorldLayers` redraws the world itself, so new main-view layers do not appear
+  in camera views automatically. Block shadows are currently not drawn.
