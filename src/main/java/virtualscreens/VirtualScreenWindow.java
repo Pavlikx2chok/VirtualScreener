@@ -288,7 +288,7 @@ public class VirtualScreenWindow extends Table {
 
     public void cycleFollowPlayer() {
         Seq<Player> players = new Seq<>();
-        Groups.player.each(players::add);
+        Groups.player.each(this::canFollow, players::add);
         if (players.isEmpty()) {
             followPlayerId = -1;
             playerButton.setText("Player");
@@ -316,6 +316,11 @@ public class VirtualScreenWindow extends Table {
             playerButton.setColor(Color.cyan);
             showStatus("Following " + next.name);
         }
+    }
+
+    /** With fog on, following another team would give away where they are. */
+    private boolean canFollow(Player target) {
+        return !Vars.state.rules.fog || Vars.player == null || target.team() == Vars.player.team();
     }
 
     public void toggleSnap() {
@@ -360,7 +365,7 @@ public class VirtualScreenWindow extends Table {
         // Smoothly follow selected player if active.
         if (followPlayerId != -1) {
             Player target = Groups.player.getByID(followPlayerId);
-            if (target != null) {
+            if (target != null && canFollow(target)) {
                 float alpha = Math.min(1f, delta * 8f);
                 camX = Mathf.lerp(camX, target.x, alpha);
                 camY = Mathf.lerp(camY, target.y, alpha);
@@ -420,6 +425,18 @@ public class VirtualScreenWindow extends Table {
         if (tile == null) return;
 
         Building build = tile.build;
+
+        // Never report anything the player's team cannot currently see.
+        if (Vars.state.rules.fog && Vars.player != null) {
+            boolean hidden = build != null
+                    ? build.inFogTo(Vars.player.team())
+                    : !Vars.fogControl.isDiscovered(Vars.player.team(), tile.x, tile.y);
+            if (hidden) {
+                showStatus("Hidden by fog");
+                return;
+            }
+        }
+
         if (build != null) {
             String info = build.block.localizedName + " (" + (int) build.health + "/" + (int) build.maxHealth + ")";
             if (build.items != null && build.items.total() > 0) {

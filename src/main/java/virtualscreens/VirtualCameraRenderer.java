@@ -153,7 +153,7 @@ public class VirtualCameraRenderer implements Disposable {
     }
 
     /**
-     * Draws pure world layers (floor, blocks, units, bullets, effects) within the
+     * Draws world layers (floor, blocks, units, bullets, effects, darkness, fog) within the
      * virtual camera bounds without firing Trigger events or touching HUD/pixelator.
      */
     private void renderWorldLayers() {
@@ -180,6 +180,13 @@ public class VirtualCameraRenderer implements Disposable {
                     d.draw();
                 }
             });
+            // Cover what the player cannot see, under the same conditions as the main renderer.
+            if (Vars.enableDarkness) {
+                Draw.draw(Layer.darkness, () -> renderer.blocks.drawDarkness());
+            }
+            if (Vars.state.rules.fog) {
+                Draw.draw(Layer.fogOfWar, () -> renderer.fog.drawFog());
+            }
             Draw.flush();
         } finally {
             Draw.sort(false);
