@@ -11,7 +11,6 @@ import arc.graphics.gl.FrameBuffer;
 import arc.math.Mat;
 import arc.math.Mathf;
 import arc.util.Disposable;
-import arc.util.Log;
 import arc.util.Reflect;
 import mindustry.Vars;
 import mindustry.core.Renderer;
@@ -127,7 +126,6 @@ public class VirtualCameraRenderer implements Disposable {
         float prevCamW = Core.camera.width;
         float prevCamH = Core.camera.height;
         float prevScale = Vars.renderer.getScale();
-        boolean prevDrawHud = Vars.ui != null && Vars.ui.hudfrag != null;
         prevProj.set(Draw.proj());
         prevTrans.set(Draw.trans());
         prevColor.set(Draw.getColor());
@@ -183,10 +181,6 @@ public class VirtualCameraRenderer implements Disposable {
             Draw.flush();
 
             VirtualScreenManager.isRenderingVirtual = false;
-        }
-        // Keep variable referenced only to avoid unused warning if removed later.
-        if (!prevDrawHud && false) {
-            Log.debug("HUD unavailable");
         }
     }
 

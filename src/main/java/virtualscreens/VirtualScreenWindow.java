@@ -284,28 +284,12 @@ public class VirtualScreenWindow extends Table {
         Draw.reset();
     }
 
-    public int getScreenId() {
-        return screenId;
-    }
-
     public boolean isPinned() {
         return pinned;
     }
 
     public boolean isSnapped() {
         return snapped;
-    }
-
-    public float getCamX() {
-        return camX;
-    }
-
-    public float getCamY() {
-        return camY;
-    }
-
-    public float getZoom() {
-        return zoom;
     }
 
     public VirtualCameraRenderer getCameraRenderer() {
