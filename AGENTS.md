@@ -13,6 +13,7 @@ All sources are in `src/main/java/virtualscreens/`.
 | `VirtualScreenerMod.java` | Entry point: keybinds, settings, HUD bar, event hooks |
 | `VirtualScreenManager.java` | Window list, refresh throttling, render error handling |
 | `VirtualCameraRenderer.java` | Renders one world view into an off-screen framebuffer |
+| `BlockViewSwap.java` | Gives cameras their own visible-block lists (private game fields, by reflection) |
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
 | `ExperimentalPopout.java` | Optional Swing window; shows text only, not the camera image |
 
@@ -43,7 +44,8 @@ There are no automated tests; behaviour has to be checked in the game.
   following and tile inspection are unavailable and their buttons are not shown. Turning it
   off requires accepting a warning. Joining or hosting multiplayer turns it back on, unless
   `virtualscreens.precautionsOnMultiplayer` is off.
-- Rendering a camera view must restore the game's camera, scale and `Draw` state.
+- Rendering a camera view must restore the game's camera, scale, `Draw` state, effect buffer and
+  block lists. When updating the game version, check that the fields in `BlockViewSwap` still exist.
 - `renderWorldLayers` mirrors the game's `Renderer.draw()`, so new main-view layers do not
   appear in camera views automatically. Compare the two when updating the game version.
   Bloom, pixelation and HUD overlays are left out on purpose.

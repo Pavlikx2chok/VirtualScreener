@@ -2,7 +2,7 @@ name: "virtual-screener"
 displayName: "Virtual Screener"
 author: "pavlo"
 description: "Client-side PiP virtual camera windows to monitor builds, units, factories, or map areas in real time."
-version: "1.0.8"
+version: "1.0.9"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

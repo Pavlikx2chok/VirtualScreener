@@ -32,6 +32,8 @@ public class VirtualCameraRenderer implements Disposable {
     public static final int MAX_HEIGHT = 720;
 
     private FrameBuffer fbo;
+    /** Stands in for the game's screen-sized effect buffer, which would be wasteful for a small view. */
+    private FrameBuffer effects;
     private final TextureRegion region = new TextureRegion();
     private final Mat prevProj = new Mat();
     private final Mat prevTrans = new Mat();
@@ -68,6 +70,7 @@ public class VirtualCameraRenderer implements Disposable {
         }
         disposeFbo();
         fbo = new FrameBuffer(w, h);
+        effects = new FrameBuffer(w, h);
         Texture tex = fbo.getTexture();
         tex.setFilter(Texture.TextureFilter.linear);
         region.set(tex);
@@ -105,9 +108,13 @@ public class VirtualCameraRenderer implements Disposable {
         prevTrans.set(Draw.trans());
         prevColor.set(Draw.getColor());
 
+        FrameBuffer prevEffects = Vars.renderer.effectBuffer;
+
         Draw.flush();
         VirtualScreenManager.isRenderingVirtual = true;
         try {
+            BlockViewSwap.begin();
+            Vars.renderer.effectBuffer = effects;
             fbo.begin(Color.clear);
             Core.gl.glClearColor(0f, 0f, 0f, 1f);
             Core.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -137,7 +144,9 @@ public class VirtualCameraRenderer implements Disposable {
             } catch (Throwable ignored) {
             }
 
-            // Restore camera, renderer scale, and Draw state unconditionally.
+            // Restore block lists, camera, renderer scale, and Draw state unconditionally.
+            BlockViewSwap.end();
+            Vars.renderer.effectBuffer = prevEffects;
             Core.camera.position.set(prevCamX, prevCamY);
             Core.camera.width = prevCamW;
             Core.camera.height = prevCamH;
@@ -265,6 +274,13 @@ public class VirtualCameraRenderer implements Disposable {
             } catch (Throwable ignored) {
             }
             fbo = null;
+        }
+        if (effects != null) {
+            try {
+                effects.dispose();
+            } catch (Throwable ignored) {
+            }
+            effects = null;
         }
         hasFrame = false;
     }

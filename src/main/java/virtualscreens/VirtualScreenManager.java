@@ -22,7 +22,10 @@ public class VirtualScreenManager {
     private final Seq<VirtualScreenWindow> windows = new Seq<>();
     private final ExperimentalPopout popout = new ExperimentalPopout();
     private boolean screensVisible = true;
-    private long lastRenderNanos = 0L;
+    private long lastFrameNanos = 0L;
+    /** Camera refreshes that are due. Grows with time and drops by one per refresh. */
+    private float refreshesDue = 0f;
+    private int nextRefresh = 0;
     private int nextId = 0;
 
     public static void reportRenderError(Throwable t) {
@@ -112,23 +115,32 @@ public class VirtualScreenManager {
             }
         }
 
-        int targetFps = Math.max(5, Math.min(60, Core.settings.getInt("virtualscreens.fps", 30)));
-        long intervalNanos = 1_000_000_000L / targetFps;
-        long now = Time.nanos();
-        if (now - lastRenderNanos < intervalNanos) {
-            return;
-        }
-        lastRenderNanos = now;
-
-        for (VirtualScreenWindow win : windows) {
-            win.renderVirtualFrame();
-        }
+        refreshCameras();
 
         // Optional experimental OS window popout showing screen 0.
         if (Core.settings.getBool("virtualscreens.popout", false)) {
             popout.update(windows.first());
         } else if (popout.isOpen()) {
             popout.close();
+        }
+    }
+
+    /**
+     * Refreshes cameras in turn at the chosen rate. Spreading them over frames avoids the stutter
+     * of drawing every camera in the same one.
+     */
+    private void refreshCameras() {
+        int targetFps = Math.max(5, Math.min(60, Core.settings.getInt("virtualscreens.fps", 30)));
+        long now = Time.nanos();
+        float seconds = (now - lastFrameNanos) / 1_000_000_000f;
+        lastFrameNanos = now;
+        // After a long pause, refresh each camera once instead of catching up.
+        refreshesDue = Math.min(refreshesDue + seconds * targetFps * windows.size, windows.size);
+
+        while (refreshesDue >= 1f) {
+            refreshesDue -= 1f;
+            nextRefresh = (nextRefresh + 1) % windows.size;
+            windows.get(nextRefresh).renderVirtualFrame();
         }
     }
 }
