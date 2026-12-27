@@ -11,13 +11,16 @@ import arc.scene.Element;
 import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
+import arc.math.geom.Vec2;
 import arc.scene.ui.Label;
+import arc.scene.ui.ScrollPane;
 import arc.scene.ui.TextButton;
 import arc.scene.ui.layout.Table;
 import arc.struct.Seq;
 import arc.util.Align;
 import mindustry.Vars;
 import mindustry.core.World;
+import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Player;
@@ -53,6 +56,7 @@ public class VirtualScreenWindow extends Table {
     private boolean hovered = false;
     private boolean interacting = false;
     private int followPlayerId = -1;
+    private Table followMenu;
 
     private String statusText = "";
     private float statusTimer = 0f;
@@ -116,7 +120,7 @@ public class VirtualScreenWindow extends Table {
         pinButton = makeHeaderButton("Pin", this::togglePin);
         header.add(pinButton).height(BUTTON_H).minWidth(64f).padRight(4f);
 
-        playerButton = makeHeaderButton("Player", this::cycleFollowPlayer);
+        playerButton = makeHeaderButton("Player", this::toggleFollowMenu);
         header.add(playerButton).height(BUTTON_H).minWidth(68f).padRight(4f);
 
         snapButton = makeHeaderButton("Snap", this::toggleSnap);
@@ -286,41 +290,124 @@ public class VirtualScreenWindow extends Table {
         }
     }
 
-    public void cycleFollowPlayer() {
-        Seq<Player> players = new Seq<>();
-        Groups.player.each(this::canFollow, players::add);
-        if (players.isEmpty()) {
-            followPlayerId = -1;
-            playerButton.setText("Player");
-            return;
-        }
-        int currentIdx = -1;
-        for (int i = 0; i < players.size; i++) {
-            if (players.get(i).id == followPlayerId) {
-                currentIdx = i;
-                break;
-            }
-        }
-        if (currentIdx + 1 >= players.size) {
-            followPlayerId = -1;
-            playerButton.setText("Player");
-            playerButton.setColor(Color.white);
-            showStatus("Free camera");
-        } else {
-            Player next = players.get(currentIdx + 1);
-            followPlayerId = next.id;
-            pinned = false;
-            pinButton.setText("Pin");
-            pinButton.setColor(Color.white);
-            playerButton.setText("Follow");
-            playerButton.setColor(Color.cyan);
-            showStatus("Following " + next.name);
-        }
+    private static boolean assistEnabled() {
+        return Core.settings.getBool(VirtualScreenerMod.ASSIST_SETTING, false);
     }
 
-    /** With fog on, following another team would give away where they are. */
+    /** Needs the opt-in setting. With fog on, other teams' players must also be in sight. */
     private boolean canFollow(Player target) {
-        return !Vars.state.rules.fog || Vars.player == null || target.team() == Vars.player.team();
+        if (!assistEnabled()) return false;
+        if (!Vars.state.rules.fog || Vars.player == null || target.team() == Vars.player.team()) return true;
+        return Vars.fogControl.isVisible(Vars.player.team(), target.x, target.y);
+    }
+
+    private void toggleFollowMenu() {
+        if (followMenu != null && followMenu.parent != null) {
+            closeFollowMenu();
+            return;
+        }
+        if (!assistEnabled()) {
+            showStatus("Enable following in Settings > Virtual Screener");
+            return;
+        }
+
+        // Own team first, then the others by team id.
+        Seq<Player> players = new Seq<>();
+        Groups.player.each(this::canFollow, players::add);
+        players.sort((a, b) -> Integer.compare(teamOrder(a.team()), teamOrder(b.team())));
+
+        Table list = new Table();
+        list.defaults().growX().minWidth(180f).pad(1f);
+        addMenuButton(list, "Free camera", () -> followPlayer(null));
+
+        Team lastTeam = null;
+        for (Player player : players) {
+            if (player.team() != lastTeam) {
+                lastTeam = player.team();
+                list.add(lastTeam.localized()).color(lastTeam.color).left().padTop(6f).row();
+            }
+            addMenuButton(list, player.name, () -> followPlayer(player));
+        }
+
+        ScrollPane pane = new ScrollPane(list);
+        pane.setScrollingDisabled(true, false);
+
+        Table menu = new Table(Styles.black8);
+        menu.touchable = Touchable.enabled;
+        menu.margin(6f);
+        menu.add(pane).maxHeight(Math.min(320f, Core.graphics.getHeight() * 0.6f));
+        menu.pack();
+
+        // Open under the button, kept on screen.
+        Vec2 pos = playerButton.localToStageCoordinates(new Vec2(0f, 0f));
+        menu.setPosition(
+                Mathf.clamp(pos.x, 0f, Math.max(0f, Core.graphics.getWidth() - menu.getWidth())),
+                Mathf.clamp(pos.y - menu.getHeight(), 0f, Math.max(0f, Core.graphics.getHeight() - menu.getHeight()))
+        );
+
+        menu.update(() -> {
+            boolean clickedOutside = false;
+            if (Core.input.keyTap(KeyCode.mouseLeft) || Core.input.keyTap(KeyCode.mouseRight)) {
+                Element hit = Core.scene.hit(Core.input.mouseX(), Core.input.mouseY(), true);
+                clickedOutside = hit == null || (!hit.isDescendantOf(menu) && !hit.isDescendantOf(playerButton));
+            }
+            if (clickedOutside || getScene() == null || !visible || !assistEnabled() || Core.scene.hasDialog()) {
+                closeFollowMenu();
+            } else {
+                menu.toFront();
+                // Keep the mouse wheel on the list instead of the game camera.
+                if (menu.hasMouse()) Core.scene.setScrollFocus(pane);
+            }
+        });
+
+        followMenu = menu;
+        Core.scene.add(menu);
+    }
+
+    private static int teamOrder(Team team) {
+        return Vars.player != null && team == Vars.player.team() ? -1 : team.id;
+    }
+
+    private void addMenuButton(Table list, String text, Runnable onClick) {
+        TextButton button = new TextButton(text, Styles.flatBordert);
+        button.getLabel().setFontScale(0.82f);
+        button.clicked(() -> {
+            onClick.run();
+            closeFollowMenu();
+        });
+        list.add(button).height(BUTTON_H).row();
+    }
+
+    private void closeFollowMenu() {
+        if (followMenu == null) return;
+        Element focus = Core.scene.getScrollFocus();
+        if (focus != null && focus.isDescendantOf(followMenu)) {
+            Core.scene.setScrollFocus(null);
+        }
+        followMenu.remove();
+        followMenu = null;
+    }
+
+    /** Follows the given player, or returns to the free camera when null. */
+    private void followPlayer(Player target) {
+        if (target == null || !canFollow(target)) {
+            stopFollowing();
+            showStatus("Free camera");
+            return;
+        }
+        followPlayerId = target.id;
+        pinned = false;
+        pinButton.setText("Pin");
+        pinButton.setColor(Color.white);
+        playerButton.setText("Follow");
+        playerButton.setColor(Color.cyan);
+        showStatus("Following " + target.name);
+    }
+
+    private void stopFollowing() {
+        followPlayerId = -1;
+        playerButton.setText("Player");
+        playerButton.setColor(Color.white);
     }
 
     public void toggleSnap() {
@@ -371,9 +458,7 @@ public class VirtualScreenWindow extends Table {
                 camY = Mathf.lerp(camY, target.y, alpha);
                 titleLabel.setText("Cam " + (screenId + 1) + ": " + target.name);
             } else {
-                followPlayerId = -1;
-                playerButton.setText("Player");
-                playerButton.setColor(Color.white);
+                stopFollowing();
                 titleLabel.setText("Cam " + (screenId + 1));
             }
         } else {
@@ -407,11 +492,13 @@ public class VirtualScreenWindow extends Table {
     }
 
     public void dispose() {
+        closeFollowMenu();
         releaseScrollFocus();
         cameraRenderer.dispose();
     }
 
     private void handleViewportClick(float localX, float localY) {
+        if (!assistEnabled()) return;
         if (Vars.world == null || viewport.getWidth() <= 0f || viewport.getHeight() <= 0f) return;
 
         float nx = (localX / viewport.getWidth()) - 0.5f;
@@ -426,15 +513,12 @@ public class VirtualScreenWindow extends Table {
 
         Building build = tile.build;
 
-        // Never report anything the player's team cannot currently see.
+        // As in the game itself, clicking into fog does nothing.
         if (Vars.state.rules.fog && Vars.player != null) {
             boolean hidden = build != null
                     ? build.inFogTo(Vars.player.team())
-                    : !Vars.fogControl.isDiscovered(Vars.player.team(), tile.x, tile.y);
-            if (hidden) {
-                showStatus("Hidden by fog");
-                return;
-            }
+                    : !Vars.fogControl.isVisibleTile(Vars.player.team(), tile.x, tile.y);
+            if (hidden) return;
         }
 
         if (build != null) {
@@ -494,9 +578,7 @@ public class VirtualScreenWindow extends Table {
 
                     // Manual pan breaks player-follow mode.
                     if (followPlayerId != -1) {
-                        followPlayerId = -1;
-                        playerButton.setText("Player");
-                        playerButton.setColor(Color.white);
+                        stopFollowing();
                     }
                     camX -= dx / zoom;
                     camY -= dy / zoom;

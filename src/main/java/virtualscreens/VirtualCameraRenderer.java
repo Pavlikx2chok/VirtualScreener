@@ -11,10 +11,15 @@ import arc.math.Mat;
 import arc.math.Mathf;
 import arc.util.Disposable;
 import arc.util.Log;
+import arc.util.Reflect;
 import mindustry.Vars;
 import mindustry.core.Renderer;
+import mindustry.game.MapObjectives;
+import mindustry.gen.Drawc;
 import mindustry.gen.Groups;
+import mindustry.graphics.CacheLayer;
 import mindustry.graphics.Layer;
+import mindustry.graphics.Shaders;
 
 /**
  * Renders an independent Mindustry world view into an off-screen FrameBuffer
@@ -153,44 +158,104 @@ public class VirtualCameraRenderer implements Disposable {
     }
 
     /**
-     * Draws world layers (floor, blocks, units, bullets, effects, darkness, fog) within the
-     * virtual camera bounds without firing Trigger events or touching HUD/pixelator.
+     * Mirrors the world part of {@code Renderer.draw()} for the virtual camera, in the same order,
+     * without firing Trigger events or touching HUD, overlays, bloom or pixelator.
+     * Check this against the game's renderer when updating the Mindustry version.
      */
     private void renderWorldLayers() {
         Renderer renderer = Vars.renderer;
-        float halfW = Core.camera.width * 0.5f;
-        float halfH = Core.camera.height * 0.5f;
-        float minX = Core.camera.position.x - halfW;
-        float maxX = Core.camera.position.x + halfW;
-        float minY = Core.camera.position.y - halfH;
-        float maxY = Core.camera.position.y + halfH;
+
+        renderer.blocks.checkChanges();
+        renderer.blocks.processBlocks();
 
         Draw.sort(true);
         try {
-            renderer.blocks.checkChanges();
-            renderer.blocks.processBlocks();
-
+            // drawBackground() is protected in Renderer.
+            Draw.draw(Layer.background, () -> Reflect.invoke(Renderer.class, renderer, "drawBackground", new Object[0]));
             Draw.draw(Layer.floor, () -> renderer.blocks.floor.drawFloor());
-            Draw.draw(Layer.block, () -> renderer.blocks.drawBlocks());
-            Groups.draw.draw(d -> {
-                float pad = d.clipSize();
-                float dx = d.x();
-                float dy = d.y();
-                if (dx + pad >= minX && dx - pad <= maxX && dy + pad >= minY && dy - pad <= maxY) {
-                    d.draw();
-                }
+            Draw.draw(Layer.block - 1, () -> renderer.blocks.drawShadows());
+            // Static walls live in their own floor cache layer.
+            Draw.draw(Layer.block - 0.09f, () -> {
+                renderer.blocks.floor.beginDraw();
+                renderer.blocks.floor.drawLayer(CacheLayer.walls);
             });
-            // Cover what the player cannot see, under the same conditions as the main renderer.
+
+            Draw.drawRange(Layer.blockBuilding, () -> Draw.shader(Shaders.blockbuild, true), Draw::shader);
+
+            for (Renderer.EnvRenderer env : renderer.envRenderers) {
+                if ((env.env & Vars.state.rules.env) == env.env) {
+                    env.renderer.run();
+                }
+            }
+
+            drawMarkers(renderer);
+
+            if (Vars.state.rules.lighting && renderer.drawLight) {
+                Draw.draw(Layer.light, renderer.lights::draw);
+            }
             if (Vars.enableDarkness) {
                 Draw.draw(Layer.darkness, () -> renderer.blocks.drawDarkness());
             }
+
+            if (renderer.animateShields && Shaders.shield != null) {
+                Draw.drawRange(Layer.shields, 1f,
+                        () -> renderer.effectBuffer.begin(Color.clear),
+                        () -> {
+                            renderer.effectBuffer.end();
+                            renderer.effectBuffer.blit(Shaders.shield);
+                        });
+                Draw.drawRange(Layer.buildBeam, 1f,
+                        () -> renderer.effectBuffer.begin(Color.clear),
+                        () -> {
+                            renderer.effectBuffer.end();
+                            renderer.effectBuffer.blit(Shaders.buildBeam);
+                        });
+            }
+
             if (Vars.state.rules.fog) {
                 Draw.draw(Layer.fogOfWar, () -> renderer.fog.drawFog());
             }
+
+            // Must be called directly: it sets its own layers and relies on sorting.
+            renderer.blocks.drawBlocks();
+            Groups.draw.draw(Drawc::draw);
+
+            Draw.reset();
             Draw.flush();
         } finally {
             Draw.sort(false);
         }
+    }
+
+    /** World-processor and objective markers. */
+    private void drawMarkers(Renderer renderer) {
+        float scale = 4f / renderer.getDisplayScale();
+
+        Vars.state.rules.objectives.eachRunning(objective -> {
+            for (MapObjectives.ObjectiveMarker marker : objective.markers) {
+                if (marker.world != -1) {
+                    marker.draw(marker.autoscale ? scale : 1f);
+                }
+            }
+        });
+        for (MapObjectives.ObjectiveMarker marker : Vars.state.markers.worldMarkers) {
+            marker.draw(marker.autoscale ? scale : 1f);
+        }
+        Draw.reset();
+
+        renderer.lights.add(() -> {
+            Vars.state.rules.objectives.eachRunning(objective -> {
+                for (MapObjectives.ObjectiveMarker marker : objective.markers) {
+                    if (marker.world != -1) {
+                        marker.drawLight(marker.autoscale ? scale : 1f);
+                    }
+                }
+            });
+            for (MapObjectives.ObjectiveMarker marker : Vars.state.markers.lightMarkers) {
+                marker.drawLight(marker.autoscale ? scale : 1f);
+            }
+            Draw.reset();
+        });
     }
 
     private void disposeFbo() {

@@ -16,11 +16,12 @@ All sources are in `src/main/java/virtualscreens/`.
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
 | `ExperimentalPopout.java` | Optional Swing window; shows text only, not the camera image |
 
+`bundles/bundle.properties` holds setting names and warning text.
 `mod.hjson` is the mod metadata. `build.gradle` holds the game and Arc dependencies.
 
 ## After every change to the mod
 
-1. Raise the patch version by 0.0.1 (for example 1.0.5 to 1.0.6) in **both**
+1. Raise the patch version by 0.0.1 (for example 1.0.6 to 1.0.7) in **both**
    `mod.hjson` (`version`) and `build.gradle` (`version`). They must match.
 2. Rebuild: `./gradlew clean deploy`
 3. Check that the build succeeds and `build/deploy/VirtualScreener-<version>.jar` exists.
@@ -38,6 +39,9 @@ There are no automated tests; behaviour has to be checked in the game.
 - Stay client-side: keep `hidden: true`, add no content and send no network packets.
 - Never reveal what the player's team cannot see. Camera views, click info and
   player-follow must respect fog of war and darkness.
+- Player following and tile inspection stay behind the `virtualscreens.assist` setting,
+  off by default and enabled only after its warning is accepted.
 - Rendering a camera view must restore the game's camera, scale and `Draw` state.
-- `renderWorldLayers` redraws the world itself, so new main-view layers do not appear
-  in camera views automatically. Block shadows are currently not drawn.
+- `renderWorldLayers` mirrors the game's `Renderer.draw()`, so new main-view layers do not
+  appear in camera views automatically. Compare the two when updating the game version.
+  Bloom, pixelation and HUD overlays are left out on purpose.

@@ -16,8 +16,10 @@ import arc.scene.ui.layout.Table;
 import arc.util.Log;
 import mindustry.Vars;
 import mindustry.game.EventType;
+import mindustry.graphics.Pal;
 import mindustry.mod.Mod;
 import mindustry.ui.Styles;
+import mindustry.ui.dialogs.SettingsMenuDialog;
 
 /**
  * VirtualScreener: Client-side PiP virtual camera windows for Mindustry v8 (v160.9).
@@ -25,6 +27,8 @@ import mindustry.ui.Styles;
  */
 public class VirtualScreenerMod extends Mod {
     public static final VirtualScreenManager manager = new VirtualScreenManager();
+    /** Player following and tile inspection. Off unless the player opts in. */
+    static final String ASSIST_SETTING = "virtualscreens.assist";
 
     private static KeyBind toggleScreensKey;
     private static KeyBind spawnScreenKey;
@@ -68,11 +72,38 @@ public class VirtualScreenerMod extends Mod {
     private void registerSettings() {
         if (Vars.ui == null || Vars.ui.settings == null) return;
         Vars.ui.settings.addCategory("Virtual Screener", table -> {
+            table.pref(new SectionTitle("virtualscreens.section.display"));
             table.sliderPref("virtualscreens.fps", 30, 5, 60, 5, i -> i + " FPS");
             table.sliderPref("virtualscreens.opacity", 85, 20, 100, 5, i -> i + "%");
             table.sliderPref("virtualscreens.splitRatio", 40, 25, 60, 5, i -> i + "%");
+
+            table.pref(new SectionTitle("virtualscreens.section.assist"));
+            table.checkPref(ASSIST_SETTING, false, this::onAssistToggled);
+
+            table.pref(new SectionTitle("virtualscreens.section.experimental"));
             table.checkPref("virtualscreens.popout", false);
         });
+    }
+
+    /** Keeps the setting off until the player has accepted the warning. */
+    private void onAssistToggled(boolean enabled) {
+        if (!enabled) return;
+        Core.settings.put(ASSIST_SETTING, false);
+        Vars.ui.showConfirm("@virtualscreens.assist.warning.title", "@virtualscreens.assist.warning.text",
+                () -> Core.settings.put(ASSIST_SETTING, true));
+    }
+
+    /** A heading row in the settings list. Its text comes from the mod bundle. */
+    private static class SectionTitle extends SettingsMenuDialog.SettingsTable.Setting {
+        SectionTitle(String name) {
+            super(name);
+        }
+
+        @Override
+        public void add(SettingsMenuDialog.SettingsTable table) {
+            table.add(title).color(Pal.accent).left().padTop(18f).row();
+            table.image().color(Pal.accent).height(3f).growX().padBottom(6f).row();
+        }
     }
 
     private void attachHudControls() {
