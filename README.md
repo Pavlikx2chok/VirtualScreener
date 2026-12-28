@@ -97,6 +97,23 @@ Fog of war still applies to them. Check the server's rules first.
 
 <img src="docs/images/player-follow.gif" width="560" alt="A camera window following another player as they move and mine">
 
+## Compatibility
+
+- **Foo's Client:** current v8 builds are based on the same game version (160.9) and still contain
+  all the game code this mod uses, so the two should work together. This was checked against the
+  code of the December 25, 2026 build, not in a full play session.
+- **Quality of life mods:** Virtual Screener adds no blocks, units or other content and does not replace
+  the game's menus, so it should run alongside most interface, schematic and building mods. It has been
+  loaded together with Auto Drill, Extended UI, UI Lib, Schematic Browser and CLaJ.
+- **Mods that change drawing or the HUD:** these are the most likely to conflict. Things they draw
+  over the map may not appear in camera windows. If the game's menus end up in the wrong place, turn off
+  *Split screen with snapped cameras*.
+
+**Shared keys:** <kbd>F8</kbd> also opens the game's console if you have it turned on, and in Foo's Client
+<kbd>F9</kbd> also toggles the reactor and dome ranges. Change either key in the controls settings if they clash.
+
+Found a mod that does not work with this one? Please open an [issue](../../issues).
+
 ## Troubleshooting
 
 - **Cameras freeze while I use a desktop window.** Turn off *Pause In Background* and
