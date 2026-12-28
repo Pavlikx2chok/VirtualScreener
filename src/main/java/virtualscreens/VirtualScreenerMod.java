@@ -7,6 +7,7 @@ import arc.graphics.Color;
 import arc.input.KeyBind;
 import arc.input.KeyCode;
 import arc.math.Mathf;
+import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.scene.Element;
 import arc.scene.event.InputEvent;
@@ -38,12 +39,16 @@ public class VirtualScreenerMod extends Mod {
     /** Whether joining or hosting multiplayer turns the pre-cautions back on. */
     static final String PRECAUTIONS_RESET_SETTING = "virtualscreens.precautionsOnMultiplayer";
 
+    private final SplitView splitView = new SplitView(manager);
     private boolean wasOnline = false;
 
     private static KeyBind toggleScreensKey;
     private static KeyBind spawnScreenKey;
 
     private Table hudControlTable;
+    /** Where the player left the bar. */
+    private float barX, barY;
+    private final Rect barArea = new Rect();
 
     @Override
     public void init() {
@@ -51,13 +56,20 @@ public class VirtualScreenerMod extends Mod {
         registerSettings();
         attachHudControls();
 
+        Events.run(EventType.Trigger.preDraw, splitView::beforeDraw);
         Events.run(EventType.Trigger.postDraw, manager::onPostDraw);
+        // Last, because drawing camera views also restores the shifted matrix.
+        Events.run(EventType.Trigger.postDraw, splitView::afterDraw);
         Events.run(EventType.Trigger.update, manager::onUpdate);
+        Events.run(EventType.Trigger.update, splitView::updateHud);
         Events.run(EventType.Trigger.update, this::handleHotkeys);
         Events.run(EventType.Trigger.update, this::checkMultiplayerStart);
         // Also covers switching straight from one server to another.
         Events.on(EventType.ClientServerConnectEvent.class, e -> applyMultiplayerPrecautions());
-        Events.on(EventType.ResetEvent.class, e -> manager.clearAll());
+        Events.on(EventType.ResetEvent.class, e -> {
+            manager.clearAll();
+            splitView.reset();
+        });
         // An open desktop window would keep the game process running after it quits.
         Events.on(EventType.DisposeEvent.class, e -> manager.clearAll());
 
@@ -93,6 +105,10 @@ public class VirtualScreenerMod extends Mod {
             table.sliderPref("virtualscreens.opacity", 85, 20, 100, 5, i -> i + "%");
             table.sliderPref(VirtualScreenWindow.SNAP_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
                     VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
+
+            table.sliderPref(VirtualScreenWindow.CORNER_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
+                    VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
+            addCheck(table, SplitView.SETTING, true, null);
 
             table.pref(new SectionTitle("virtualscreens.section.precautions"));
             addCheck(table, PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
@@ -226,12 +242,9 @@ public class VirtualScreenerMod extends Mod {
         // The left edge at mid-height is free of the game's own HUD.
         float defaultX = 0f;
         float defaultY = Core.graphics.getHeight() * 0.5f;
-        float savedX = Core.settings.getFloat("virtualscreens.barX", defaultX);
-        float savedY = Core.settings.getFloat("virtualscreens.barY", defaultY);
-        hudControlTable.setPosition(
-                Mathf.clamp(savedX, 0f, Math.max(0f, Core.graphics.getWidth() - hudControlTable.getWidth())),
-                Mathf.clamp(savedY, 0f, Math.max(0f, Core.graphics.getHeight() - hudControlTable.getHeight()))
-        );
+        barX = Core.settings.getFloat("virtualscreens.barX", defaultX);
+        barY = Core.settings.getFloat("virtualscreens.barY", defaultY);
+        placeBar();
 
         // Allow dragging the bar by its grip or background (excluding the buttons).
         hudControlTable.addListener(new InputListener() {
@@ -252,37 +265,44 @@ public class VirtualScreenerMod extends Mod {
             @Override
             public void touchDragged(InputEvent event, float x, float y, int pointer) {
                 if (!dragging) return;
-                hudControlTable.setPosition(
-                        Mathf.clamp(event.stageX - offsetX, 0f, Math.max(0f, Core.graphics.getWidth() - hudControlTable.getWidth())),
-                        Mathf.clamp(event.stageY - offsetY, 0f, Math.max(0f, Core.graphics.getHeight() - hudControlTable.getHeight()))
-                );
+                barX = event.stageX - offsetX;
+                barY = event.stageY - offsetY;
+                placeBar();
+                // Forget how far the mouse went past the edge.
+                barX = hudControlTable.x;
+                barY = hudControlTable.y;
             }
 
             @Override
             public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
                 if (dragging) {
                     dragging = false;
-                    Core.settings.put("virtualscreens.barX", hudControlTable.x);
-                    Core.settings.put("virtualscreens.barY", hudControlTable.y);
+                    Core.settings.put("virtualscreens.barX", barX);
+                    Core.settings.put("virtualscreens.barY", barY);
                 }
             }
         });
 
-        // Keep bar clamped inside the viewport if the game window is resized.
+        // Follow the game's HUD, and stay on screen when the game window is resized.
         hudControlTable.update(() -> {
             // Stay reachable when a snapped camera covers this part of the screen.
             if (hudControlTable.parent != null && hudControlTable.parent.getChildren().peek() != hudControlTable) {
                 hudControlTable.toFront();
             }
-            float clampedX = Mathf.clamp(hudControlTable.x, 0f, Math.max(0f, Core.graphics.getWidth() - hudControlTable.getWidth()));
-            float clampedY = Mathf.clamp(hudControlTable.y, 0f, Math.max(0f, Core.graphics.getHeight() - hudControlTable.getHeight()));
-            if (clampedX != hudControlTable.x || clampedY != hudControlTable.y) {
-                hudControlTable.setPosition(clampedX, clampedY);
-            }
+            placeBar();
         });
 
         // Attach cleanly without touching or clearing any existing HUD tables.
-        Vars.ui.hudGroup.addChild(hudControlTable);
+        manager.getLayer().addChild(hudControlTable);
+    }
+
+    /** Puts the bar where the player left it, or as near to that as the game's part of the screen allows. */
+    private void placeBar() {
+        splitView.findArea(barArea);
+        hudControlTable.setPosition(
+                Mathf.clamp(barX, barArea.x, Math.max(barArea.x, barArea.x + barArea.width - hudControlTable.getWidth())),
+                Mathf.clamp(barY, barArea.y, Math.max(barArea.y, barArea.y + barArea.height - hudControlTable.getHeight()))
+        );
     }
 
     private boolean isInsideButton(Element actor) {

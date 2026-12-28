@@ -15,6 +15,7 @@ All sources are in `src/main/java/virtualscreens/`.
 | `VirtualCameraRenderer.java` | Renders one world view into an off-screen framebuffer |
 | `BlockViewSwap.java` | Gives cameras their own visible-block lists (private game fields, by reflection) |
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
+| `SplitView.java` | Split screen: moves the main view (only while drawing) and the game's HUD into the area snapped cameras leave free |
 | `CameraUi.java` | Shared colors and icon buttons for windows, tabs and the HUD bar |
 | `ExperimentalPopout.java` | Shows one camera in its own desktop window (Swing); used when the popout setting is on |
 
@@ -46,7 +47,8 @@ There are no automated tests; behaviour has to be checked in the game.
   off requires accepting a warning. Joining or hosting multiplayer turns it back on, unless
   `virtualscreens.precautionsOnMultiplayer` is off.
 - Rendering a camera view must restore the game's camera, scale, `Draw` state, effect buffer and
-  block lists. When updating the game version, check that the fields in `BlockViewSwap` still exist.
+  block lists. When updating the game version, check that the fields in `BlockViewSwap`
+  and `InputHandler.group` (used in `SplitView`) still exist.
 - `renderWorldLayers` mirrors the game's `Renderer.draw()`, so new main-view layers do not
   appear in camera views automatically. Compare the two when updating the game version.
   Bloom, pixelation and HUD overlays are left out on purpose.

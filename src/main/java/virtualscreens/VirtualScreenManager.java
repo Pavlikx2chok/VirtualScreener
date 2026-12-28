@@ -1,6 +1,9 @@
 package virtualscreens;
 
 import arc.Core;
+import arc.math.geom.Rect;
+import arc.scene.event.Touchable;
+import arc.scene.ui.layout.WidgetGroup;
 import arc.struct.Seq;
 import arc.util.Log;
 import arc.util.Time;
@@ -12,6 +15,8 @@ import mindustry.Vars;
  */
 public class VirtualScreenManager {
     public static final int MAX_SCREENS = 4;
+    /** Smaller free areas than this part of the screen are not used. */
+    private static final float MIN_FREE = 0.15f;
 
     /** Strict global recursion guard for virtual render passes. */
     public static boolean isRenderingVirtual = false;
@@ -20,6 +25,7 @@ public class VirtualScreenManager {
     private static boolean renderingDisabled = false;
 
     private final Seq<VirtualScreenWindow> windows = new Seq<>();
+    private WidgetGroup layer;
     private boolean screensVisible = true;
     private boolean popoutsWereOn = false;
     /** The last freeze hint shown, so it is not repeated for every camera. */
@@ -63,7 +69,7 @@ public class VirtualScreenManager {
         }
         VirtualScreenWindow win = new VirtualScreenWindow(freeId(), this, x, y);
         windows.add(win);
-        Vars.ui.hudGroup.addChild(win);
+        getLayer().addChild(win);
         win.toFront();
         if (popoutsEnabled()) win.popOut();
     }
@@ -139,6 +145,47 @@ public class VirtualScreenManager {
         }
 
         refreshCameras();
+    }
+
+    /** The layer for camera windows. It covers the whole screen, while the game's HUD may be moved. */
+    WidgetGroup getLayer() {
+        if (layer == null) {
+            layer = new WidgetGroup();
+            layer.setFillParent(true);
+            layer.touchable = Touchable.childrenOnly;
+            layer.visible(() -> Vars.ui.hudGroup.visible);
+            Core.scene.root.addChildAfter(Vars.ui.hudGroup, layer);
+        }
+        return layer;
+    }
+
+    /** The part of the screen that cameras at its edges leave free. Ones in corners do not count. */
+    void findFreeArea(Rect out) {
+        float left = 0f, bottom = 0f, right = Core.graphics.getWidth(), top = Core.graphics.getHeight();
+        if (screensVisible) {
+            for (VirtualScreenWindow win : windows) {
+                VirtualScreenWindow.Edge edge = win.getSnapEdge();
+                if (edge == null) continue;
+                switch (edge) {
+                    case left -> left = Math.max(left, win.x + win.getWidth());
+                    case right -> right = Math.min(right, win.x);
+                    case top -> top = Math.min(top, win.y);
+                    case bottom -> bottom = Math.max(bottom, win.y + win.getHeight());
+                    default -> {
+                    }
+                }
+            }
+        }
+        // With too little left in one direction, act as if nothing was covered there.
+        if (right - left < Core.graphics.getWidth() * MIN_FREE) {
+            left = 0f;
+            right = Core.graphics.getWidth();
+        }
+        if (top - bottom < Core.graphics.getHeight() * MIN_FREE) {
+            bottom = 0f;
+            top = Core.graphics.getHeight();
+        }
+        out.set(left, bottom, right - left, top - bottom);
     }
 
     /** Whether cameras open in their own desktop windows. */
