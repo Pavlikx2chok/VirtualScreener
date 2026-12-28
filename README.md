@@ -47,8 +47,8 @@ Restart the game afterwards.
 
 | Action | Input |
 | --- | --- |
-| Add a camera at your current view | <kbd>F9</kbd> |
-| Hide or show all cameras (adds one if there are none) | <kbd>F8</kbd> |
+| Add a camera at your current view | <kbd>F4</kbd> |
+| Hide or show all cameras (adds one if there are none) | <kbd>F2</kbd> |
 | Move the camera | Right-drag inside its window |
 | Zoom | Scroll inside its window |
 | Move the window | Drag its title bar |
@@ -56,7 +56,7 @@ Restart the game afterwards.
 | Snap the window | Drag it to an edge or corner of the screen |
 | Unsnap the window | Drag its title bar away from the edge |
 
-Both keys can be changed in the game's controls settings. Hidden cameras collapse into small tabs.
+Both keys can be changed under **Settings → Virtual Screener** or in the game's controls settings. Hidden cameras collapse into small tabs.
 A small bar on the left of the screen also adds and hides cameras, and can be dragged anywhere.
 
 In a desktop window, drag with the mouse to move the camera. Closing the window puts the
@@ -73,6 +73,7 @@ Found under **Settings → Virtual Screener**.
 | Snapped window size | 50% | Part of the screen used by cameras at the edges |
 | Corner window size | 50% | Part of the screen used by cameras in the corners |
 | Split screen with snapped cameras | On | Moves the main view and the game's menus into the free part of the screen |
+| Keys | <kbd>F4</kbd>, <kbd>F2</kbd> | Changes the keys that add and hide cameras |
 | Style | New | How the mod looks, see below |
 | Cheating pre-cautions | On | See below |
 | Turn pre-cautions on when joining or hosting | On | Turns them back on for every multiplayer game |
@@ -100,17 +101,16 @@ Fog of war still applies to them. Check the server's rules first.
 ## Compatibility
 
 - **Foo's Client:** current v8 builds are based on the same game version (160.9) and still contain
-  all the game code this mod uses, so the two should work together. This was checked against the
-  code of the December 25, 2026 build, not in a full play session.
-- **Quality of life mods:** Virtual Screener adds no blocks, units or other content and does not replace
-  the game's menus, so it should run alongside most interface, schematic and building mods. It has been
-  loaded together with Auto Drill, Extended UI, UI Lib, Schematic Browser and CLaJ.
+  all the game code this mod uses, so the two should work together.
+- **Quality of life mods:** works with Auto Drill, Extended UI, UI Lib, Schematic Browser and CLaJ, tested
+  together in regular play sessions. Virtual Screener adds no blocks, units or other content and does not
+  replace the game's menus, so other interface, schematic and building mods should work too.
 - **Mods that change drawing or the HUD:** these are the most likely to conflict. Things they draw
   over the map may not appear in camera windows. If the game's menus end up in the wrong place, turn off
   *Split screen with snapped cameras*.
 
-**Shared keys:** <kbd>F8</kbd> also opens the game's console if you have it turned on, and in Foo's Client
-<kbd>F9</kbd> also toggles the reactor and dome ranges. Change either key in the controls settings if they clash.
+The default keys, <kbd>F2</kbd> and <kbd>F4</kbd>, are not used by the game or by Foo's Client. Before version
+1.2.1 they were <kbd>F8</kbd> and <kbd>F9</kbd>. Keys you changed yourself stay as they are.
 
 Found a mod that does not work with this one? Please open an [issue](../../issues).
 

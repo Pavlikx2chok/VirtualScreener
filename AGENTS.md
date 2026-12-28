@@ -2,7 +2,7 @@
 
 A client-side Java mod for Mindustry (v160.9) that adds up to 4 picture-in-picture
 camera windows for watching builds, units, factories or map areas.
-F8 hides the windows (they collapse into small tabs) or restores them, F9 adds one.
+F2 hides the windows (they collapse into small tabs) or restores them, F4 adds one.
 
 ## Layout
 

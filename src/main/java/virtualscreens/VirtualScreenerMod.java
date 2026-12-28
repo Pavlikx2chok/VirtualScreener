@@ -14,12 +14,14 @@ import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
 import arc.scene.ui.Button;
+import arc.scene.ui.Dialog;
 import arc.scene.ui.Image;
 import arc.scene.ui.ImageButton;
 import arc.scene.ui.Label;
 import arc.scene.ui.Tooltip;
 import arc.scene.ui.layout.Scl;
 import arc.scene.ui.layout.Table;
+import arc.util.Align;
 import arc.util.Log;
 import mindustry.Vars;
 import mindustry.game.EventType;
@@ -87,14 +89,17 @@ public class VirtualScreenerMod extends Mod {
         Log.info("[VirtualScreener] Initialized (client-side).");
     }
 
+    /** The defaults are keys that neither the game nor Foo's Client uses. */
     private void registerKeyBinds() {
-        toggleScreensKey = KeyBind.add("virtualscreens_toggle", KeyCode.f8, "virtualscreener");
-        spawnScreenKey = KeyBind.add("virtualscreens_spawn", KeyCode.f9, "virtualscreener");
+        toggleScreensKey = KeyBind.add("virtualscreens_toggle", KeyCode.f2, "virtualscreener");
+        spawnScreenKey = KeyBind.add("virtualscreens_spawn", KeyCode.f4, "virtualscreener");
     }
 
     private void handleHotkeys() {
         if (Vars.state == null || !Vars.state.isGame()) return;
-        if (Core.scene != null && Core.scene.hasField()) return;
+        // Dialogs are included so that choosing a key in the settings does not also use it.
+        if (Core.scene != null && (Core.scene.hasField() || Core.scene.hasDialog())) return;
+        if (Vars.ui != null && (Vars.ui.settings.isShown() || Vars.ui.controls.isShown())) return;
 
         if (toggleScreensKey != null && Core.input.keyTap(toggleScreensKey)) {
             if (manager.getWindows().isEmpty()) {
@@ -120,6 +125,10 @@ public class VirtualScreenerMod extends Mod {
             table.sliderPref(VirtualScreenWindow.CORNER_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
                     VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
             addCheck(table, SplitView.SETTING, true, null);
+
+            table.pref(new SectionTitle("virtualscreens.section.keys"));
+            table.pref(new KeySetting(spawnScreenKey));
+            table.pref(new KeySetting(toggleScreensKey));
 
             table.pref(new SectionTitle("virtualscreens.section.style"));
             StyleSettings.addTo(table);
@@ -202,6 +211,51 @@ public class VirtualScreenerMod extends Mod {
             if (bottom < 0f) bottom = pos.y + element.getHeight();
             container.setPosition(left, bottom);
             container.setOrigin(0f, element.getHeight());
+        }
+    }
+
+    /** Changes the same key as the game's controls settings, which save it. */
+    private static class KeySetting extends SettingsMenuDialog.SettingsTable.Setting {
+        private final KeyBind bind;
+
+        KeySetting(KeyBind bind) {
+            super(null);
+            this.bind = bind;
+        }
+
+        @Override
+        public void add(SettingsMenuDialog.SettingsTable table) {
+            Table row = new Table();
+            row.add(name(bind)).left().growX();
+            row.label(() -> bind.value.key.getName()).color(Pal.accent).padLeft(12f).padRight(12f);
+            row.button("@settings.rebind", Styles.grayt, () -> showRebind(bind)).size(110f, 40f);
+            row.button("@settings.resetKey", Styles.grayt, bind::resetToDefault)
+                    .disabled(b -> bind.isDefault()).size(110f, 40f).padLeft(4f);
+            table.add(row).width(Math.min(Core.graphics.getWidth() / 1.2f / Scl.scl(), 500f)).left().padTop(4f).row();
+        }
+
+        private static String name(KeyBind bind) {
+            return Core.bundle.get("keybind." + bind.name + ".name");
+        }
+
+        private static void showRebind(KeyBind bind) {
+            Dialog dialog = new Dialog(name(bind));
+            dialog.title.setAlignment(Align.center);
+            dialog.cont.add("@virtualscreens.pressKey").pad(40f);
+            dialog.buttons.button("@back", Icon.left, dialog::hide).size(210f, 64f);
+            dialog.buttons.button("@settings.unbindKey", Icon.cancel, () -> {
+                bind.unset();
+                bind.save();
+                dialog.hide();
+            }).size(210f, 64f);
+            dialog.keyDown(key -> {
+                if (key != KeyCode.escape && key != KeyCode.back) {
+                    bind.value = new KeyBind.Axis(key);
+                    bind.save();
+                }
+                dialog.hide();
+            });
+            dialog.show();
         }
     }
 
