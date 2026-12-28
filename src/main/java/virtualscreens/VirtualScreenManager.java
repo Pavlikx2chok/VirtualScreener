@@ -22,6 +22,8 @@ public class VirtualScreenManager {
     private final Seq<VirtualScreenWindow> windows = new Seq<>();
     private boolean screensVisible = true;
     private boolean popoutsWereOn = false;
+    /** The last freeze hint shown, so it is not repeated for every camera. */
+    private String freezeHint = "";
     private long lastFrameNanos = 0L;
     /** Camera refreshes that are due. Grows with time and drops by one per refresh. */
     private float refreshesDue = 0f;
@@ -142,6 +144,19 @@ public class VirtualScreenManager {
     /** Whether cameras open in their own desktop windows. */
     public static boolean popoutsEnabled() {
         return Core.settings.getBool("virtualscreens.popout", false) && ExperimentalPopout.isSupported();
+    }
+
+    /** Tells the player when a game setting will freeze cameras once a desktop window is clicked. */
+    void showFreezeHint() {
+        // Like the game itself, which never pauses multiplayer.
+        boolean pauses = Core.settings.getBool("backgroundpause", true) && !Vars.net.active();
+        boolean fullscreen = Core.settings.getBool("fullscreen", false);
+        if (!pauses && !fullscreen) return;
+        String hint = pauses && fullscreen ? "virtualscreens.freezeHint.both"
+                : pauses ? "virtualscreens.freezeHint.pause" : "virtualscreens.freezeHint.fullscreen";
+        if (hint.equals(freezeHint)) return;
+        freezeHint = hint;
+        Vars.ui.showInfoToast(Core.bundle.get(hint), 8f);
     }
 
     /** Moves every camera out of or back into the game when the setting is changed. */

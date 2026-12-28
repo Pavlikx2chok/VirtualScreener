@@ -521,6 +521,7 @@ public class VirtualScreenWindow extends Table {
                 });
         popout.setShown(!minimized);
         visible = minimized;
+        manager.showFreezeHint();
     }
 
     /** Closes the desktop window and shows the camera in the game again. */

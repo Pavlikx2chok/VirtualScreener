@@ -2,15 +2,21 @@ package virtualscreens;
 
 import arc.Core;
 import arc.Events;
+import arc.func.Boolc;
+import arc.graphics.Color;
 import arc.input.KeyBind;
 import arc.input.KeyCode;
 import arc.math.Mathf;
+import arc.math.geom.Vec2;
 import arc.scene.Element;
 import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
 import arc.scene.ui.Button;
 import arc.scene.ui.ImageButton;
+import arc.scene.ui.Label;
+import arc.scene.ui.Tooltip;
+import arc.scene.ui.layout.Scl;
 import arc.scene.ui.layout.Table;
 import arc.util.Log;
 import mindustry.Vars;
@@ -18,6 +24,7 @@ import mindustry.game.EventType;
 import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustry.mod.Mod;
+import mindustry.ui.Styles;
 import mindustry.ui.dialogs.SettingsMenuDialog;
 
 /**
@@ -87,11 +94,11 @@ public class VirtualScreenerMod extends Mod {
             table.sliderPref("virtualscreens.splitRatio", 40, 25, 60, 5, i -> i + "%");
 
             table.pref(new SectionTitle("virtualscreens.section.precautions"));
-            table.checkPref(PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
-            table.checkPref(PRECAUTIONS_RESET_SETTING, true);
+            addCheck(table, PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
+            addCheck(table, PRECAUTIONS_RESET_SETTING, true, null);
 
             table.pref(new SectionTitle("virtualscreens.section.experimental"));
-            table.checkPref("virtualscreens.popout", false);
+            addCheck(table, "virtualscreens.popout", false, null);
         });
     }
 
@@ -116,6 +123,55 @@ public class VirtualScreenerMod extends Mod {
             applyMultiplayerPrecautions();
         }
         wasOnline = online;
+    }
+
+    /** Like the game's checkPref, but with a description that stays on screen. */
+    private static void addCheck(SettingsMenuDialog.SettingsTable table, String name, boolean def, Boolc changed) {
+        Core.settings.defaults(name, def);
+        table.pref(new CheckSetting(name, def, changed));
+    }
+
+    /** The game shows descriptions on a single line, which runs off the screen when they are long. */
+    private static class CheckSetting extends SettingsMenuDialog.SettingsTable.CheckSetting {
+        CheckSetting(String name, boolean def, Boolc changed) {
+            super(name, def, changed);
+        }
+
+        @Override
+        public void addDesc(Element element) {
+            if (description != null) element.addListener(new DescriptionTooltip(description));
+        }
+    }
+
+    /** Looks like the game's description tooltip, but wraps its text and stays inside the screen. */
+    private static class DescriptionTooltip extends Tooltip {
+        private static final float MAX_WIDTH = 500f;
+
+        DescriptionTooltip(String text) {
+            super(t -> {
+                t.background(Styles.black8).margin(4f);
+                Label label = new Label(text);
+                float limit = Math.min(Scl.scl(MAX_WIDTH), Core.graphics.getWidth() - Scl.scl(20f));
+                float width = Math.min(label.getPrefWidth(), limit);
+                label.setWrap(true);
+                // One extra unit, so rounding never wraps a text that fits.
+                t.add(label).width(width / Scl.scl() + 1f).color(Color.lightGray);
+            });
+            allowMobile = true;
+        }
+
+        @Override
+        protected void setContainerPosition(Element element, float x, float y) {
+            targetActor = element;
+            container.pack();
+            Vec2 pos = element.localToStageCoordinates(new Vec2(0f, 0f));
+            float left = Mathf.clamp(pos.x, 0f, Math.max(0f, Core.graphics.getWidth() - container.getWidth()));
+            // Below the setting, or above it when there is no room.
+            float bottom = pos.y - container.getHeight();
+            if (bottom < 0f) bottom = pos.y + element.getHeight();
+            container.setPosition(left, bottom);
+            container.setOrigin(0f, element.getHeight());
+        }
     }
 
     /** A heading row in the settings list. Its text comes from the mod bundle. */
