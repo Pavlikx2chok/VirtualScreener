@@ -972,6 +972,9 @@ public class VirtualScreenWindow extends Table {
 
         Building build = tile.build;
 
+        // Nothing is told about tiles the darkness leaves (nearly) black. 3 is where the game stops lighting them.
+        if (Vars.enableDarkness && Vars.world.getDarkness(tile.x, tile.y) >= 3f) return;
+
         // As in the game itself, clicking into fog does nothing.
         if (Vars.state.rules.fog && Vars.player != null) {
             boolean hidden = build != null
