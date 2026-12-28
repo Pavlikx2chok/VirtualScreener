@@ -91,7 +91,8 @@ public class VirtualScreenerMod extends Mod {
             table.pref(new SectionTitle("virtualscreens.section.display"));
             table.sliderPref("virtualscreens.fps", 30, 5, 60, 5, i -> i + " FPS");
             table.sliderPref("virtualscreens.opacity", 85, 20, 100, 5, i -> i + "%");
-            table.sliderPref("virtualscreens.splitRatio", 40, 25, 60, 5, i -> i + "%");
+            table.sliderPref(VirtualScreenWindow.SNAP_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
+                    VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
 
             table.pref(new SectionTitle("virtualscreens.section.precautions"));
             addCheck(table, PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
@@ -269,6 +270,10 @@ public class VirtualScreenerMod extends Mod {
 
         // Keep bar clamped inside the viewport if the game window is resized.
         hudControlTable.update(() -> {
+            // Stay reachable when a snapped camera covers this part of the screen.
+            if (hudControlTable.parent != null && hudControlTable.parent.getChildren().peek() != hudControlTable) {
+                hudControlTable.toFront();
+            }
             float clampedX = Mathf.clamp(hudControlTable.x, 0f, Math.max(0f, Core.graphics.getWidth() - hudControlTable.getWidth()));
             float clampedY = Mathf.clamp(hudControlTable.y, 0f, Math.max(0f, Core.graphics.getHeight() - hudControlTable.getHeight()));
             if (clampedX != hudControlTable.x || clampedY != hudControlTable.y) {

@@ -32,8 +32,8 @@ import java.nio.IntBuffer;
 public class VirtualCameraRenderer implements Disposable {
     public static final int MIN_WIDTH = 160;
     public static final int MIN_HEIGHT = 120;
-    public static final int MAX_WIDTH = 1280;
-    public static final int MAX_HEIGHT = 720;
+    public static final int MAX_WIDTH = 1920;
+    public static final int MAX_HEIGHT = 1080;
 
     private FrameBuffer fbo;
     /** Stands in for the game's screen-sized effect buffer, which would be wasteful for a small view. */
@@ -120,7 +120,7 @@ public class VirtualCameraRenderer implements Disposable {
             return;
         }
 
-        float scale = Mathf.clamp(zoomScale, 0.25f, 8f);
+        float scale = Mathf.clamp(zoomScale, 0.05f, 8f);
         float prevCamX = Core.camera.position.x;
         float prevCamY = Core.camera.position.y;
         float prevCamW = Core.camera.width;

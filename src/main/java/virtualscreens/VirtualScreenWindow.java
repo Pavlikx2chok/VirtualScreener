@@ -11,6 +11,7 @@ import arc.scene.Element;
 import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
+import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.scene.ui.Button;
 import arc.scene.ui.ImageButton;
@@ -48,6 +49,27 @@ public class VirtualScreenWindow extends Table {
     private static final float TAB_W = 130f;
     private static final float TAB_H = 34f;
 
+    /** How close the mouse must be to a screen edge to snap a dragged window there. */
+    private static final float SNAP_MOUSE = 12f;
+    /** How far past a screen edge a window must be dragged to snap there. */
+    private static final float SNAP_PUSH = 40f;
+    /** How far a snapped window must be dragged to come loose. */
+    private static final float UNSNAP_DISTANCE = 10f;
+    static final String SNAP_SETTING = "virtualscreens.snapSize";
+    static final int SNAP_DEFAULT = 50, SNAP_MIN = 25, SNAP_MAX = 75;
+    /** Desktop window images are copied through main memory, so they are kept smaller than in-game ones. */
+    private static final int POPOUT_MAX_W = 1280, POPOUT_MAX_H = 720;
+
+    /** Screen edges a window can snap to. */
+    enum Edge {
+        left, right, top, bottom;
+
+        /** Left and right windows are full height, top and bottom ones fill the width that is left. */
+        boolean isSide() {
+            return this == left || this == right;
+        }
+    }
+
     private final int screenId;
     private final VirtualScreenManager manager;
     private final VirtualCameraRenderer cameraRenderer = new VirtualCameraRenderer();
@@ -57,7 +79,10 @@ public class VirtualScreenWindow extends Table {
     private float zoom = 4f; // world-to-pixel scale matching Mindustry scale feel
 
     private boolean pinned = false;
-    private boolean snapped = false;
+    /** The screen edge this window fills, or null while it floats. */
+    private Edge edge;
+    /** The edge the window would snap to if it was dropped now. */
+    private Edge previewEdge;
     private boolean hovered = false;
     private boolean interacting = false;
     private int followPlayerId = -1;
@@ -73,7 +98,9 @@ public class VirtualScreenWindow extends Table {
     private String statusText = "";
     private float statusTimer = 0f;
 
-    private float preSnapX, preSnapY, preSnapW, preSnapH;
+    /** Size to return to when the window is dragged away from its edge. */
+    private float floatW, floatH;
+    private final Rect snapBounds = new Rect();
 
     private final Color cameraColor;
     private final Label titleLabel;
@@ -142,10 +169,6 @@ public class VirtualScreenWindow extends Table {
                 () -> Core.bundle.get(followPlayerId != -1 ? "virtualscreens.unfollow" : "virtualscreens.follow"), this::onFollowButton);
         followButton.update(() -> followButton.setChecked(followPlayerId != -1));
 
-        ImageButton snapButton = CameraUi.iconButton(Icon.rightOpenOutSmall,
-                () -> Core.bundle.get(snapped ? "virtualscreens.unsnap" : "virtualscreens.snap"), this::toggleSnap);
-        snapButton.update(() -> snapButton.setChecked(snapped));
-
         ImageButton popoutButton = CameraUi.iconButton(Icon.exportSmall,
                 () -> Core.bundle.get("virtualscreens.popout"), this::popOut);
 
@@ -162,7 +185,6 @@ public class VirtualScreenWindow extends Table {
             header.add(positionLabel).minWidth(0f).growX().left();
             header.add(pinButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
             if (showFollow[0]) header.add(followButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
-            header.add(snapButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
             if (showPopout[0]) header.add(popoutButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
             header.add(closeButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
         };
@@ -178,15 +200,17 @@ public class VirtualScreenWindow extends Table {
 
         // Drag window anywhere on the header bar except buttons (uses offset for zero drift).
         header.addListener(new InputListener() {
-            float offsetX, offsetY;
+            float offsetX, offsetY, startX, startY;
             boolean dragging = false;
 
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
-                if (button != KeyCode.mouseLeft || pinned || snapped) return false;
+                if (button != KeyCode.mouseLeft || pinned) return false;
                 if (event.targetActor != null && isInsideButton(event.targetActor)) return false;
-                offsetX = event.stageX - VirtualScreenWindow.this.x;
-                offsetY = event.stageY - VirtualScreenWindow.this.y;
+                startX = event.stageX;
+                startY = event.stageY;
+                offsetX = startX - VirtualScreenWindow.this.x;
+                offsetY = startY - VirtualScreenWindow.this.y;
                 dragging = true;
                 interacting = true;
                 toFront();
@@ -196,17 +220,32 @@ public class VirtualScreenWindow extends Table {
 
             @Override
             public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                if (!dragging || pinned || snapped) return;
+                if (!dragging || pinned) return;
+                if (edge != null) {
+                    if (Mathf.dst(startX, startY, event.stageX, event.stageY) < Scl.scl(UNSNAP_DISTANCE)) return;
+                    // Keep the mouse at the same place along the header, which is now shorter.
+                    float along = offsetX / Math.max(1f, getWidth());
+                    float fromTop = getHeight() - offsetY;
+                    edge = null;
+                    setSize(floatW, floatH);
+                    offsetX = along * floatW;
+                    offsetY = floatH - fromTop;
+                }
+                float left = event.stageX - offsetX, bottom = event.stageY - offsetY;
+                previewEdge = findSnapEdge(event.stageX, event.stageY, left, bottom);
                 setPosition(
-                        Mathf.clamp(event.stageX - offsetX, 0f, Math.max(0f, Core.graphics.getWidth() - getWidth())),
-                        Mathf.clamp(event.stageY - offsetY, 0f, Math.max(0f, Core.graphics.getHeight() - getHeight()))
+                        Mathf.clamp(left, 0f, Math.max(0f, Core.graphics.getWidth() - getWidth())),
+                        Mathf.clamp(bottom, 0f, Math.max(0f, Core.graphics.getHeight() - getHeight()))
                 );
             }
 
             @Override
             public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                if (!dragging || button != KeyCode.mouseLeft) return;
                 dragging = false;
                 interacting = false;
+                if (previewEdge != null && !pinned && !minimized) snapTo(previewEdge);
+                previewEdge = null;
             }
         });
 
@@ -245,9 +284,12 @@ public class VirtualScreenWindow extends Table {
 
         // Keep overlay badge and resize handle synced to body bounds.
         body.update(() -> {
-            overlayWrap.setBounds(0f, 0f, body.getWidth(), body.getHeight());
             float handle = Scl.scl(RESIZE_SIZE);
-            resizeHandle.setBounds(body.getWidth() - handle, 0f, handle, handle);
+            // Leave room for the resize handle when it is on the left.
+            overlayWrap.setBounds(edge == Edge.right ? handle : 0f, 0f, body.getWidth(), body.getHeight());
+            // In the corner that faces the rest of the screen.
+            resizeHandle.setBounds(edge == Edge.right ? 0f : body.getWidth() - handle,
+                    edge == Edge.bottom ? body.getHeight() - handle : 0f, handle, handle);
             resizeHandle.toFront();
         });
     }
@@ -294,9 +336,10 @@ public class VirtualScreenWindow extends Table {
 
     @Override
     public void draw() {
+        if (previewEdge != null) drawSnapPreview();
         super.draw();
         // Yellow while pinned, the camera's color while used, otherwise a quiet gray.
-        boolean active = hovered || interacting || snapped;
+        boolean active = hovered || interacting || edge != null;
         Draw.color(minimized ? CameraUi.BORDER : pinned ? Pal.accent : active ? cameraColor : CameraUi.BORDER, color.a);
         Lines.stroke(Scl.scl(!minimized && (pinned || active) ? 2f : 1f));
         Lines.rect(x + 0.5f, y + 0.5f, width - 1f, height - 1f);
@@ -311,8 +354,9 @@ public class VirtualScreenWindow extends Table {
         return pinned;
     }
 
-    public boolean isSnapped() {
-        return snapped;
+    /** The edge this window takes up space at, or null if it floats or is in a desktop window. */
+    Edge getSnapEdge() {
+        return popout == null ? edge : null;
     }
 
     public VirtualCameraRenderer getCameraRenderer() {
@@ -559,6 +603,7 @@ public class VirtualScreenWindow extends Table {
             releaseScrollFocus();
             hovered = false;
             interacting = false;
+            previewEdge = null;
             fullX = x;
             fullY = y;
             fullW = getWidth();
@@ -592,26 +637,96 @@ public class VirtualScreenWindow extends Table {
                 Core.graphics.getHeight() - Scl.scl(200f + slot * (TAB_H + 4f)));
     }
 
-    public void toggleSnap() {
-        if (!snapped) {
-            preSnapX = x;
-            preSnapY = y;
-            preSnapW = getWidth();
-            preSnapH = getHeight();
-            snapped = true;
-            applySnapBounds();
-        } else {
-            snapped = false;
-            setBounds(preSnapX, preSnapY, preSnapW, preSnapH);
+    /** Finds the edge a dragged window should snap to, from the mouse and the position it is pulled to. */
+    private Edge findSnapEdge(float mouseX, float mouseY, float left, float bottom) {
+        float screenW = Core.graphics.getWidth(), screenH = Core.graphics.getHeight();
+        float near = Scl.scl(SNAP_MOUSE);
+        if (mouseX <= near) return Edge.left;
+        if (mouseX >= screenW - near) return Edge.right;
+        if (mouseY >= screenH - near) return Edge.top;
+        if (mouseY <= near) return Edge.bottom;
+
+        // The window stops at the edge while the mouse goes on, so pushing it further also counts.
+        Edge best = null;
+        float most = Scl.scl(SNAP_PUSH);
+        for (Edge candidate : Edge.values()) {
+            float push = switch (candidate) {
+                case left -> -left;
+                case right -> left + getWidth() - screenW;
+                case top -> bottom + getHeight() - screenH;
+                case bottom -> -bottom;
+            };
+            if (push > most) {
+                most = push;
+                best = candidate;
+            }
         }
+        return best;
     }
 
-    public void applySnapBounds() {
-        if (!snapped) return;
-        float ratio = Mathf.clamp(Core.settings.getInt("virtualscreens.splitRatio", 40) / 100f, 0.2f, 0.65f);
-        float w = Mathf.clamp(Core.graphics.getWidth() * ratio, minWidth(), VirtualCameraRenderer.MAX_WIDTH);
-        float h = Mathf.clamp(Core.graphics.getHeight() - 80f, minHeight(), VirtualCameraRenderer.MAX_HEIGHT);
-        setBounds(Core.graphics.getWidth() - w, 40f, w, h);
+    private void snapTo(Edge target) {
+        floatW = getWidth();
+        floatH = getHeight();
+        edge = target;
+        applySnapBounds();
+    }
+
+    private void applySnapBounds() {
+        if (edge == null) return;
+        findSnapBounds(edge, snapBounds);
+        setBounds(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height);
+    }
+
+    /** The area this window gets at an edge. Windows at the same edge share it evenly. */
+    private void findSnapBounds(Edge target, Rect out) {
+        float screenW = Core.graphics.getWidth(), screenH = Core.graphics.getHeight();
+        int slots = 0, slot = 0;
+        boolean leftUsed = false, rightUsed = false;
+        for (VirtualScreenWindow win : manager.getWindows()) {
+            if (win == this) {
+                slot = slots++;
+                continue;
+            }
+            Edge other = win.getSnapEdge();
+            if (other == target) slots++;
+            leftUsed |= other == Edge.left;
+            rightUsed |= other == Edge.right;
+        }
+
+        float part = snapPart();
+        if (target.isSide()) {
+            // Two sides can never take more than the whole screen.
+            boolean opposite = target == Edge.left ? rightUsed : leftUsed;
+            float w = screenW * (opposite ? Math.min(part, 0.5f) : part);
+            float h = screenH / slots;
+            out.set(target == Edge.left ? 0f : screenW - w, screenH - h * (slot + 1), w, h);
+            return;
+        }
+        float side = screenW * (leftUsed && rightUsed ? Math.min(part, 0.5f) : part);
+        float from = leftUsed ? side : 0f, to = rightUsed ? screenW - side : screenW;
+        // No useful room between the side windows, so cover them.
+        if ((to - from) / slots < minWidth()) {
+            from = 0f;
+            to = screenW;
+        }
+        float w = (to - from) / slots, h = screenH * part;
+        out.set(from + w * slot, target == Edge.bottom ? 0f : screenH - h, w, h);
+    }
+
+    /** Part of the screen that snapped windows take up. */
+    private static float snapPart() {
+        return Mathf.clamp(Core.settings.getInt(SNAP_SETTING, SNAP_DEFAULT), SNAP_MIN, SNAP_MAX) / 100f;
+    }
+
+    /** Shows where the window will go when it is dropped. */
+    private void drawSnapPreview() {
+        findSnapBounds(previewEdge, snapBounds);
+        Draw.color(cameraColor, 0.25f);
+        Tex.whiteui.draw(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height);
+        Draw.color(cameraColor, 0.9f);
+        Lines.stroke(Scl.scl(2f));
+        Lines.rect(snapBounds.x + 1f, snapBounds.y + 1f, snapBounds.width - 2f, snapBounds.height - 2f);
+        Draw.reset();
     }
 
     private void showStatus(String text) {
@@ -648,12 +763,10 @@ public class VirtualScreenWindow extends Table {
         }
 
         // Keep snapped window fitted to viewport changes.
-        if (snapped) {
-            applySnapBounds();
-        }
+        applySnapBounds();
 
-        // Unpinned unfocused windows fade only slightly while playing normally.
-        float targetAlpha = (pinned || hovered || interacting)
+        // Unfocused floating windows fade only slightly while playing normally.
+        float targetAlpha = (pinned || hovered || interacting || edge != null)
                 ? 1f
                 : Mathf.clamp(Core.settings.getInt("virtualscreens.opacity", 85) / 100f, 0.2f, 1f);
         color.a = Mathf.lerp(color.a, targetAlpha, Math.min(1f, delta * 10f));
@@ -677,16 +790,20 @@ public class VirtualScreenWindow extends Table {
         }
         int vw = Math.max(VirtualCameraRenderer.MIN_WIDTH, Math.round(viewport.getWidth()));
         int vh = Math.max(VirtualCameraRenderer.MIN_HEIGHT, Math.round(viewport.getHeight()));
-        cameraRenderer.render(camX, camY, zoom, vw, vh);
+        renderView(vw, vh, VirtualCameraRenderer.MAX_WIDTH, VirtualCameraRenderer.MAX_HEIGHT);
+    }
+
+    /** Draws the view for the given size. Above the limit, it is shrunk evenly, so it is not stretched. */
+    private void renderView(int width, int height, int maxW, int maxH) {
+        float shrink = Math.min(1f, Math.min((float) maxW / width, (float) maxH / height));
+        cameraRenderer.render(camX, camY, zoom * shrink, Math.round(width * shrink), Math.round(height * shrink));
     }
 
     private void renderPopoutFrame() {
         // Skip a refresh rather than draw images faster than the desktop can show them.
         if (popoutFrameWaiting) return;
         int width = Math.max(1, popout.getViewWidth()), height = Math.max(1, popout.getViewHeight());
-        // Desktop windows can be larger than the biggest camera image. Shrink it evenly, so it is not stretched.
-        float shrink = Math.min(1f, Math.min((float) VirtualCameraRenderer.MAX_WIDTH / width, (float) VirtualCameraRenderer.MAX_HEIGHT / height));
-        cameraRenderer.render(camX, camY, zoom * shrink, Math.round(width * shrink), Math.round(height * shrink));
+        renderView(width, height, POPOUT_MAX_W, POPOUT_MAX_H);
         popoutFrameWaiting = cameraRenderer.hasFrame();
     }
 
@@ -859,14 +976,16 @@ public class VirtualScreenWindow extends Table {
                     if (!resizing) return;
                     float dx = event.stageX - startX;
                     float dy = event.stageY - startY;
-                    if (snapped) {
-                        float maxSnapW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Core.graphics.getWidth() * 0.65f);
-                        float newW = Mathf.clamp(startW - dx, minWidth(), Math.max(minWidth(), maxSnapW));
-                        float newRatio = newW / Math.max(1f, Core.graphics.getWidth());
-                        Core.settings.put("virtualscreens.splitRatio", Math.round(Mathf.clamp(newRatio, 0.2f, 0.65f) * 100f));
+                    if (edge != null) {
+                        // Follow the mouse with the side that faces the rest of the screen.
+                        float part = switch (edge) {
+                            case left -> (startW + dx) / Core.graphics.getWidth();
+                            case right -> (startW - dx) / Core.graphics.getWidth();
+                            case top -> (startH - dy) / Core.graphics.getHeight();
+                            case bottom -> (startH + dy) / Core.graphics.getHeight();
+                        };
+                        Core.settings.put(SNAP_SETTING, Mathf.clamp(Math.round(part * 100f), SNAP_MIN, SNAP_MAX));
                         applySnapBounds();
-                        VirtualScreenWindow.this.invalidateHierarchy();
-                        VirtualScreenWindow.this.validate();
                         return;
                     }
                     float maxW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Core.graphics.getWidth() - startWinX);
@@ -892,11 +1011,20 @@ public class VirtualScreenWindow extends Table {
             float alpha = (handleHovered || interacting ? 1.0f : 0.72f) * parentAlpha * VirtualScreenWindow.this.color.a;
             Draw.color(cameraColor, alpha);
             Lines.stroke(Scl.scl(1.8f));
-            // Clean diagonal corner grip lines inside the bottom-right handle.
-            Lines.line(x + width - Scl.scl(16f), y + Scl.scl(3f), x + width - Scl.scl(3f), y + Scl.scl(16f));
-            Lines.line(x + width - Scl.scl(11f), y + Scl.scl(3f), x + width - Scl.scl(3f), y + Scl.scl(11f));
-            Lines.line(x + width - Scl.scl(6f), y + Scl.scl(3f), x + width - Scl.scl(3f), y + Scl.scl(6f));
+            // Diagonal grip lines, turned towards the corner the handle is in.
+            boolean flipX = edge == Edge.right, flipY = edge == Edge.bottom;
+            for (float reach = 6f; reach <= 16f; reach += 5f) {
+                Lines.line(gripX(reach, flipX), gripY(3f, flipY), gripX(3f, flipX), gripY(reach, flipY));
+            }
             Draw.reset();
+        }
+
+        private float gripX(float inset, boolean flip) {
+            return flip ? x + Scl.scl(inset) : x + width - Scl.scl(inset);
+        }
+
+        private float gripY(float inset, boolean flip) {
+            return flip ? y + height - Scl.scl(inset) : y + Scl.scl(inset);
         }
     }
 }

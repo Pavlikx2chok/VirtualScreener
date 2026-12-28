@@ -11,12 +11,12 @@ F9 adds a camera at your current view, F8 hides or shows them all. Both keys can
 Right-drag inside a window to move the camera and scroll to zoom. Drag the title bar to move the window and its corner to resize it.
 
 Features
-Pin a window in place, snap it to the side of the screen, or move cameras to separate desktop windows (experimental).
+Drag a window to an edge of the screen to snap it there, pin it in place, or move cameras to separate desktop windows (experimental).
 Refresh rate and opacity can be changed in the settings.
 
 Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
 '''
-version: "1.0.15"
+version: "1.0.16"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true
