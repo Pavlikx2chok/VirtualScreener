@@ -16,7 +16,7 @@ Refresh rate and opacity can be changed in the settings.
 
 Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
 '''
-version: "1.0.13"
+version: "1.0.14"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

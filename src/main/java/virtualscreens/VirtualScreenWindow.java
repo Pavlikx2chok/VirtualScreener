@@ -34,6 +34,9 @@ import mindustry.graphics.Pal;
 import mindustry.ui.Styles;
 import mindustry.world.Tile;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Draggable, resizable Picture-in-Picture virtual camera window attached to Vars.ui.hudGroup.
  */
@@ -357,10 +360,7 @@ public class VirtualScreenWindow extends Table {
         }
         if (!assistEnabled()) return;
 
-        // Own team first, then the others by team id.
-        Seq<Player> players = new Seq<>();
-        Groups.player.each(this::canFollow, players::add);
-        players.sort((a, b) -> Integer.compare(teamOrder(a.team()), teamOrder(b.team())));
+        Seq<Player> players = followablePlayers();
 
         Table list = new Table();
         list.defaults().growX().minWidth(200f);
@@ -412,6 +412,32 @@ public class VirtualScreenWindow extends Table {
 
         followMenu = menu;
         Core.scene.add(menu);
+    }
+
+    /** Players this camera may follow: own team first, then the others by team id. */
+    private Seq<Player> followablePlayers() {
+        Seq<Player> players = new Seq<>();
+        Groups.player.each(this::canFollow, players::add);
+        players.sort((a, b) -> Integer.compare(teamOrder(a.team()), teamOrder(b.team())));
+        return players;
+    }
+
+    /** The desktop window's follow button: stops following, or lists the players there. */
+    private void onPopoutFollow() {
+        if (followPlayerId != -1) {
+            stopFollowing();
+            return;
+        }
+        if (popout == null || !assistEnabled()) return;
+        List<ExperimentalPopout.PlayerRow> rows = new ArrayList<>();
+        for (Player player : followablePlayers()) {
+            rows.add(new ExperimentalPopout.PlayerRow(player.id,
+                    Strings.stripColors(player.name) + " (" + Strings.stripColors(player.team().localized()) + ")"));
+        }
+        if (rows.isEmpty()) {
+            rows.add(new ExperimentalPopout.PlayerRow(-1, Core.bundle.get("virtualscreens.noplayers")));
+        }
+        popout.showPlayers(rows);
     }
 
     private static int teamOrder(Team team) {
@@ -474,6 +500,23 @@ public class VirtualScreenWindow extends Table {
                     @Override
                     public void closed() {
                         popIn();
+                    }
+
+                    @Override
+                    public void pinClicked() {
+                        togglePin();
+                    }
+
+                    @Override
+                    public void followClicked() {
+                        onPopoutFollow();
+                    }
+
+                    @Override
+                    public void playerChosen(int playerId) {
+                        // They may have left while the list was open.
+                        Player target = Groups.player.getByID(playerId);
+                        if (target != null) followPlayer(target);
                     }
                 });
         popout.setShown(!minimized);
@@ -594,6 +637,9 @@ public class VirtualScreenWindow extends Table {
             } else {
                 stopFollowing();
             }
+        }
+        if (popout != null) {
+            popout.setToolbar(new ExperimentalPopout.ToolbarState(pinned, followPlayerId != -1, assistEnabled()));
         }
         titleLabel.setText(name());
         if (followPlayerId == -1) {

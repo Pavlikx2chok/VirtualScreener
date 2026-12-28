@@ -4,12 +4,20 @@ import arc.Core;
 import arc.util.Log;
 import arc.util.OS;
 
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JFrame;
+import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JToggleButton;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -22,6 +30,7 @@ import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.nio.IntBuffer;
+import java.util.List;
 
 /**
  * Experimental: shows one camera in its own desktop window, using Swing.
@@ -38,6 +47,25 @@ public class ExperimentalPopout {
         void zoomed(boolean in);
 
         void closed();
+
+        void pinClicked();
+
+        /** Answered with {@link #showPlayers} when a player has to be chosen. */
+        void followClicked();
+
+        void playerChosen(int playerId);
+    }
+
+    /** A row in the list of players to follow. */
+    public record PlayerRow(int id, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** What the toolbar shows. Follow is left out while it is not available. */
+    public record ToolbarState(boolean pinned, boolean following, boolean followAvailable) {
     }
 
     private static boolean failed = false;
@@ -48,6 +76,12 @@ public class ExperimentalPopout {
     private JFrame frame;
     private View view;
     private BufferedImage shown;
+    private JToggleButton pinButton, followButton;
+    private JPopupMenu playerMenu;
+    private ToolbarState toolbar = new ToolbarState(false, false, false);
+
+    /** The last state sent to the toolbar. Game thread only. */
+    private ToolbarState sentToolbar;
 
     /** Filled by the game while {@link #painting} is false, and owned by Swing while it is true. */
     private BufferedImage next;
@@ -108,6 +142,72 @@ public class ExperimentalPopout {
         });
     }
 
+    /** Updates the toolbar if anything changed, so it can be called every frame. */
+    public void setToolbar(ToolbarState state) {
+        if (state.equals(sentToolbar)) return;
+        sentToolbar = state;
+        onSwingThread(() -> {
+            toolbar = state;
+            applyToolbar();
+        });
+    }
+
+    /** Opens the list of players under the follow button. */
+    public void showPlayers(List<PlayerRow> players) {
+        onSwingThread(() -> {
+            if (frame == null || !frame.isShowing() || !toolbar.followAvailable()) return;
+            JList<PlayerRow> list = new JList<>(players.toArray(new PlayerRow[0]));
+            list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            list.setVisibleRowCount(Math.min(10, players.size()));
+            list.setCellRenderer(new PlainRenderer());
+            JPopupMenu menu = new JPopupMenu();
+            // Lets the list reach past the edge of a small window.
+            menu.setLightWeightPopupEnabled(false);
+            menu.add(new JScrollPane(list));
+            list.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    PlayerRow row = list.getSelectedValue();
+                    menu.setVisible(false);
+                    if (row != null) onGameThread(() -> listener.playerChosen(row.id()));
+                }
+            });
+            closePlayerMenu();
+            playerMenu = menu;
+            menu.show(followButton, 0, followButton.getHeight());
+        });
+    }
+
+    private void closePlayerMenu() {
+        if (playerMenu != null) playerMenu.setVisible(false);
+        playerMenu = null;
+    }
+
+    private void applyToolbar() {
+        if (frame == null) return;
+        pinButton.setSelected(toolbar.pinned());
+        pinButton.setToolTipText(text(toolbar.pinned() ? "virtualscreens.unpin" : "virtualscreens.pin"));
+        followButton.setSelected(toolbar.following());
+        followButton.setToolTipText(text(toolbar.following() ? "virtualscreens.unfollow" : "virtualscreens.follow"));
+        followButton.setVisible(toolbar.followAvailable());
+        if (!toolbar.followAvailable()) closePlayerMenu();
+    }
+
+    private static String text(String key) {
+        return Core.bundle.get(key);
+    }
+
+    private JToggleButton toolbarButton(String key, Runnable onClick) {
+        JToggleButton button = new JToggleButton(text(key));
+        button.setFocusable(false);
+        button.addActionListener(e -> {
+            // The game decides what is pressed, so undo Swing's own change until it answers.
+            applyToolbar();
+            onGameThread(onClick);
+        });
+        return button;
+    }
+
     public void setShown(boolean shown) {
         onSwingThread(() -> {
             if (frame != null) frame.setVisible(shown);
@@ -117,6 +217,7 @@ public class ExperimentalPopout {
     public void dispose() {
         disposed = true;
         onSwingThread(() -> {
+            closePlayerMenu();
             if (frame != null) frame.dispose();
             frame = null;
         });
@@ -134,7 +235,14 @@ public class ExperimentalPopout {
             }
         });
         view.setPreferredSize(new Dimension(width, height));
-        frame.add(view);
+        pinButton = toolbarButton("virtualscreens.toolbar.pin", listener::pinClicked);
+        followButton = toolbarButton("virtualscreens.toolbar.follow", listener::followClicked);
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 3));
+        bar.add(pinButton);
+        bar.add(followButton);
+        applyToolbar();
+        frame.add(bar, BorderLayout.NORTH);
+        frame.add(view, BorderLayout.CENTER);
         frame.pack();
         frame.setMinimumSize(new Dimension(240, 180));
         frame.setLocationByPlatform(true);
@@ -161,6 +269,13 @@ public class ExperimentalPopout {
                 onGameThread(listener::closed);
             }
         });
+    }
+
+    /** Shows player names as plain text. Swing would otherwise run names that start with an HTML tag as HTML. */
+    private static class PlainRenderer extends DefaultListCellRenderer {
+        PlainRenderer() {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
     }
 
     /** Draws the camera image and turns mouse input into camera movement. */
