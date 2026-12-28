@@ -6,12 +6,26 @@ Watch several parts of the map at once. Virtual Screener is a client-side
 [Mindustry](https://github.com/Anuken/Mindustry) mod that adds up to 4 live camera windows,
 so you can keep an eye on a factory, a front line or a build while you play somewhere else.
 
+<p align="center">
+  <img src="docs/images/factory-camera.gif" width="720" alt="A camera window showing a distant factory while the player stays somewhere else">
+</p>
+
 - **Live camera windows** that you can move, resize, zoom and pin in place.
 - **Split screen:** drag a window to an edge of the screen and the main view moves into the space that is left.
 - **Corner snapping:** drag a window to a corner to park it there, over the main view.
 - **Desktop windows** (experimental): move cameras out of the game, for example to a second monitor.
 - **Works on any server:** it runs only on your side, and servers do not need it.
 - **Respects fog of war:** cameras never show anything your team cannot see.
+
+## Screenshots
+
+**Split screen:** a camera snapped to the right edge, with the main view and the game's menus in the space that is left.
+
+<img src="docs/images/split-screen.png" width="800" alt="The main view on the left and a snapped camera on the right">
+
+**Zoomed out:** a pinned camera showing a large part of the map.
+
+<img src="docs/images/map-overview.gif" width="720" alt="A pinned, zoomed out camera window over the main view">
 
 ## Requirements
 
@@ -80,6 +94,8 @@ The mod can also follow players with a camera and show information about a tile 
 camera window. Some servers may see this as an unfair advantage and kick or ban you for it, so
 both are unavailable until you turn **Cheating pre-cautions** off and accept the warning.
 Fog of war still applies to them. Check the server's rules first.
+
+<img src="docs/images/player-follow.gif" width="560" alt="A camera window following another player as they move and mine">
 
 ## Troubleshooting
 
