@@ -59,9 +59,20 @@ Found under **Settings → Virtual Screener**.
 | Snapped window size | 50% | Part of the screen used by cameras at the edges |
 | Corner window size | 50% | Part of the screen used by cameras in the corners |
 | Split screen with snapped cameras | On | Moves the main view and the game's menus into the free part of the screen |
+| Style | New | How the mod looks, see below |
 | Cheating pre-cautions | On | See below |
 | Turn pre-cautions on when joining or hosting | On | Turns them back on for every multiplayer game |
 | Show cameras in desktop windows | Off | Opens each camera in its own window outside the game (experimental) |
+
+### Styles
+
+- **New:** rounded plum bars, glowing borders and a bright color for each camera.
+- **Legacy:** the flat, dark look from before version 1.2.0.
+- **Custom:** your own look. Choose the corner rounding, sizes, effects and every color. You can start
+  from a copy of either of the other two.
+
+A preview in the settings shows the result, and open cameras change at once.
+Desktop windows keep their plain look.
 
 ### Cheating pre-cautions
 

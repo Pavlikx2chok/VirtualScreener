@@ -16,7 +16,10 @@ All sources are in `src/main/java/virtualscreens/`.
 | `BlockViewSwap.java` | Gives cameras their own visible-block lists (private game fields, by reflection) |
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
 | `SplitView.java` | Split screen: moves the main view (only while drawing) and the game's HUD into the area snapped cameras leave free |
-| `CameraUi.java` | Shared colors and icon buttons for windows, tabs and the HUD bar |
+| `UiTheme.java` | The New, Legacy and Custom looks: all colors, sizes and effects, read from the settings every frame |
+| `StyleSettings.java` | Settings rows for the look: preset buttons, preview, custom sizes and colors |
+| `RoundDraw.java` | Smooth rounded shapes, outlines, glows and gradients |
+| `CameraUi.java` | Shared widgets and backgrounds for windows, tabs, the HUD bar and the preview |
 | `ExperimentalPopout.java` | Shows one camera in its own desktop window (Swing); used when the popout setting is on |
 
 `bundles/bundle.properties` holds setting names, tooltips and messages.

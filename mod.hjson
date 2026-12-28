@@ -14,11 +14,11 @@ Right-drag inside a window to move the camera and scroll to zoom. Drag the title
 
 Features
 Drag a window to an edge of the screen for a split screen, or to a corner to snap it there, pin it in place, or move cameras to separate desktop windows (experimental).
-Refresh rate and opacity can be changed in the settings.
+Refresh rate, opacity and the look of the windows can be changed in the settings: pick the New or Legacy style, or make your own.
 
 Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
 '''
-version: "1.1.9"
+version: "1.2.0"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

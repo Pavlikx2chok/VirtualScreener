@@ -81,7 +81,7 @@ public class VirtualScreenManager {
         return id;
     }
 
-    private boolean isUsed(int id) {
+    boolean isUsed(int id) {
         return windows.contains(win -> win.getScreenId() == id);
     }
 

@@ -14,6 +14,7 @@ import arc.scene.event.InputEvent;
 import arc.scene.event.InputListener;
 import arc.scene.event.Touchable;
 import arc.scene.ui.Button;
+import arc.scene.ui.Image;
 import arc.scene.ui.ImageButton;
 import arc.scene.ui.Label;
 import arc.scene.ui.Tooltip;
@@ -60,6 +61,8 @@ public class VirtualScreenerMod extends Mod {
         }
 
         registerKeyBinds();
+        // First, because everything after this uses the sizes and colors.
+        UiTheme.refresh();
         registerSettings();
         attachHudControls();
 
@@ -67,6 +70,7 @@ public class VirtualScreenerMod extends Mod {
         Events.run(EventType.Trigger.postDraw, manager::onPostDraw);
         // Last, because drawing camera views also restores the shifted matrix.
         Events.run(EventType.Trigger.postDraw, splitView::afterDraw);
+        Events.run(EventType.Trigger.update, UiTheme::refresh);
         Events.run(EventType.Trigger.update, manager::onUpdate);
         Events.run(EventType.Trigger.update, splitView::updateHud);
         Events.run(EventType.Trigger.update, this::handleHotkeys);
@@ -116,6 +120,9 @@ public class VirtualScreenerMod extends Mod {
             table.sliderPref(VirtualScreenWindow.CORNER_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
                     VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
             addCheck(table, SplitView.SETTING, true, null);
+
+            table.pref(new SectionTitle("virtualscreens.section.style"));
+            StyleSettings.addTo(table);
 
             table.pref(new SectionTitle("virtualscreens.section.precautions"));
             addCheck(table, PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
@@ -214,15 +221,15 @@ public class VirtualScreenerMod extends Mod {
     private void attachHudControls() {
         if (Vars.ui == null || Vars.ui.hudGroup == null) return;
 
-        hudControlTable = new Table(CameraUi.fill(CameraUi.PANEL));
+        hudControlTable = new Table(CameraUi.BAR);
         hudControlTable.touchable = Touchable.enabled;
-        hudControlTable.margin(3f);
 
         // Dots that mark the bar as draggable.
         Table grip = new Table();
         grip.touchable = Touchable.disabled;
         for (int i = 0; i < 6; i++) {
-            grip.image().size(3f).pad(1.5f).color(CameraUi.TEXT_DIM);
+            Image dot = grip.image().size(3f).pad(1.5f).get();
+            dot.update(() -> dot.setColor(UiTheme.TEXT));
             if (i % 2 == 1) grip.row();
         }
 
@@ -239,12 +246,27 @@ public class VirtualScreenerMod extends Mod {
             visBtn.setDisabled(manager.getWindows().isEmpty());
         });
 
-        hudControlTable.add(grip).padLeft(5f).padRight(6f);
-        hudControlTable.label(() -> manager.getWindows().size + "/" + VirtualScreenManager.MAX_SCREENS)
-                .color(CameraUi.TEXT_DIM).padRight(4f).get().touchable = Touchable.disabled;
-        hudControlTable.add(addBtn).size(CameraUi.BUTTON_SIZE);
-        hudControlTable.add(visBtn).size(CameraUi.BUTTON_SIZE);
-        hudControlTable.pack();
+        Label count = new Label("0/" + VirtualScreenManager.MAX_SCREENS);
+        count.touchable = Touchable.disabled;
+        count.update(() -> {
+            count.setText(manager.getWindows().size + "/" + VirtualScreenManager.MAX_SCREENS);
+            count.setColor(UiTheme.TEXT);
+        });
+
+        Runnable layoutBar = () -> {
+            hudControlTable.clearChildren();
+            hudControlTable.margin(UiTheme.tags ? 5f : 3f);
+            CameraUi.sizeIcon(addBtn);
+            CameraUi.sizeIcon(visBtn);
+            hudControlTable.add(grip).padLeft(5f).padRight(6f);
+            if (UiTheme.tags) hudControlTable.add(new CameraDots()).size(60f, 14f).padRight(4f);
+            else hudControlTable.add(count).padRight(4f);
+            hudControlTable.add(addBtn).size(UiTheme.button);
+            hudControlTable.add(visBtn).size(UiTheme.button);
+            hudControlTable.pack();
+        };
+        layoutBar.run();
+        int[] themeRevision = {UiTheme.revision};
 
         // The left edge at mid-height is free of the game's own HUD.
         float defaultX = 0f;
@@ -292,6 +314,10 @@ public class VirtualScreenerMod extends Mod {
 
         // Follow the game's HUD, and stay on screen when the game window is resized.
         hudControlTable.update(() -> {
+            if (themeRevision[0] != UiTheme.revision) {
+                themeRevision[0] = UiTheme.revision;
+                layoutBar.run();
+            }
             // Stay reachable when a snapped camera covers this part of the screen.
             if (hudControlTable.parent != null && hudControlTable.parent.getChildren().peek() != hudControlTable) {
                 hudControlTable.toFront();
@@ -301,6 +327,22 @@ public class VirtualScreenerMod extends Mod {
 
         // Attach cleanly without touching or clearing any existing HUD tables.
         manager.getLayer().addChild(hudControlTable);
+    }
+
+    /** One dot per camera, lit while that camera is open. */
+    private static class CameraDots extends Element {
+        CameraDots() {
+            touchable = Touchable.disabled;
+        }
+
+        @Override
+        public void draw() {
+            float step = width / VirtualScreenManager.MAX_SCREENS;
+            for (int i = 0; i < VirtualScreenManager.MAX_SCREENS; i++) {
+                CameraUi.drawDot(x + step * (i + 0.5f), y + height / 2f, Scl.scl(4f),
+                        manager.isUsed(i) ? UiTheme.cameraColor(i) : UiTheme.BORDER, parentAlpha * color.a);
+            }
+        }
     }
 
     /** Puts the bar where the player left it, or as near to that as the game's part of the screen allows. */

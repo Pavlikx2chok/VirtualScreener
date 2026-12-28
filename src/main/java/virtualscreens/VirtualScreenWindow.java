@@ -14,6 +14,7 @@ import arc.scene.event.Touchable;
 import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.scene.ui.Button;
+import arc.scene.ui.Image;
 import arc.scene.ui.ImageButton;
 import arc.scene.ui.Label;
 import arc.scene.ui.ScrollPane;
@@ -23,6 +24,7 @@ import arc.scene.ui.layout.Table;
 import arc.struct.Seq;
 import arc.util.Align;
 import arc.util.Strings;
+import arc.util.Time;
 import mindustry.Vars;
 import mindustry.core.World;
 import mindustry.game.Team;
@@ -30,7 +32,6 @@ import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Icon;
 import mindustry.gen.Player;
-import mindustry.gen.Tex;
 import mindustry.graphics.Pal;
 import mindustry.ui.Styles;
 import mindustry.world.Tile;
@@ -44,7 +45,6 @@ import java.util.List;
 public class VirtualScreenWindow extends Table {
     private static final float MIN_WINDOW_W = 340f;
     private static final float MIN_WINDOW_H = 190f;
-    private static final float HEADER_H = 36f;
     private static final float RESIZE_SIZE = 22f;
     private static final float TAB_W = 130f;
     private static final float TAB_H = 34f;
@@ -114,7 +114,12 @@ public class VirtualScreenWindow extends Table {
     private Table followMenu;
     private boolean minimized = false;
     private float fullX, fullY, fullW, fullH;
-    private Table header, colorStrip, body;
+    private Table header, body;
+    private Element colorStrip;
+    /** The theme version the current layout was made for. */
+    private int themeRevision;
+    /** How much the window looks used, from 0 to 1. Moves smoothly. */
+    private float activeAmount = 0f;
     /** Set while this camera is shown in a desktop window instead of in the game. */
     private ExperimentalPopout popout;
     /** Whether a new image has been drawn for the desktop window but not sent to it yet. */
@@ -128,7 +133,7 @@ public class VirtualScreenWindow extends Table {
     private final Rect snapBounds = new Rect();
 
     private final Color cameraColor;
-    private final Label titleLabel;
+    private final CameraUi.NameTag nameTag;
     private final Label positionLabel;
     private final Label overlayLabel;
     private final ImageButton followButton;
@@ -143,8 +148,7 @@ public class VirtualScreenWindow extends Table {
             this.zoom = Mathf.clamp(Vars.renderer.getScale(), 0.5f, 6f);
         }
 
-        cameraColor = CameraUi.cameraColor(screenId);
-        background(CameraUi.fill(CameraUi.PANEL));
+        cameraColor = UiTheme.cameraColor(screenId);
         touchable = Touchable.enabled;
         setSize(Scl.scl(420f), Scl.scl(290f));
         setPosition(
@@ -174,12 +178,10 @@ public class VirtualScreenWindow extends Table {
         Table header = new Table();
         header.touchable = Touchable.enabled;
 
-        titleLabel = new Label("", Styles.defaultLabel);
-        titleLabel.setColor(cameraColor);
-        titleLabel.touchable = Touchable.disabled;
+        nameTag = new CameraUi.NameTag(cameraColor);
 
         positionLabel = new Label("", Styles.defaultLabel);
-        positionLabel.setColor(CameraUi.TEXT_DIM);
+        positionLabel.update(() -> positionLabel.setColor(UiTheme.TEXT));
         positionLabel.setEllipsis(true);
         positionLabel.touchable = Touchable.disabled;
 
@@ -201,17 +203,21 @@ public class VirtualScreenWindow extends Table {
                 () -> Core.bundle.get("virtualscreens.close"), () -> manager.removeWindow(this));
         closeButton.getStyle().imageOverColor = Pal.remove;
 
-        // Rebuilt when the setting changes, so a removed button leaves no gap.
+        // Rebuilt when a setting changes, so a removed button leaves no gap.
         boolean[] showFollow = {assistEnabled()};
         boolean[] showPopout = {VirtualScreenManager.popoutsEnabled()};
         Runnable layoutHeader = () -> {
             header.clearChildren();
-            header.add(titleLabel).padLeft(10f).padRight(8f);
+            nameTag.applySizes();
+            for (ImageButton button : new ImageButton[]{pinButton, followButton, popoutButton, closeButton}) {
+                CameraUi.sizeIcon(button);
+            }
+            header.add(nameTag).padLeft(10f).padRight(8f);
             header.add(positionLabel).minWidth(0f).growX().left();
-            header.add(pinButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
-            if (showFollow[0]) header.add(followButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
-            if (showPopout[0]) header.add(popoutButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
-            header.add(closeButton).size(CameraUi.BUTTON_SIZE).padRight(2f);
+            header.add(pinButton).size(UiTheme.button).padRight(2f);
+            if (showFollow[0]) header.add(followButton).size(UiTheme.button).padRight(2f);
+            if (showPopout[0]) header.add(popoutButton).size(UiTheme.button).padRight(2f);
+            header.add(closeButton).size(UiTheme.button).padRight(StyleSettings.headerEnd());
         };
         layoutHeader.run();
         header.update(() -> {
@@ -277,7 +283,12 @@ public class VirtualScreenWindow extends Table {
         this.header = header;
 
         // Thin strip in the camera's color between header and viewport.
-        colorStrip = new Table(CameraUi.fill(cameraColor));
+        colorStrip = new Element() {
+            @Override
+            public void draw() {
+                CameraUi.drawStrip(x, y, width, height, cameraColor, activeAmount, parentAlpha);
+            }
+        };
 
         // Viewport + status pill + corner resize handle stacked cleanly.
         Table body = this.body = new Table();
@@ -287,14 +298,14 @@ public class VirtualScreenWindow extends Table {
         overlayLabel = new Label("", Styles.outlineLabel);
         overlayLabel.touchable = Touchable.disabled;
 
-        Table badge = new Table(Styles.black6);
+        Table badge = new Table(CameraUi.BADGE);
         badge.touchable = Touchable.disabled;
         badge.margin(1f, 6f, 1f, 6f);
         badge.add(overlayLabel);
 
         Table overlayWrap = new Table();
         overlayWrap.touchable = Touchable.disabled;
-        overlayWrap.bottom().left().add(badge).pad(5f);
+        overlayWrap.bottom().left().add(badge);
         body.addChild(overlayWrap);
 
         Element resizeHandle = new ResizeHandle();
@@ -302,14 +313,25 @@ public class VirtualScreenWindow extends Table {
         resizeHandle.toFront();
 
         layoutWindow();
+        themeRevision = UiTheme.revision;
 
         update(() -> {
+            if (themeRevision != UiTheme.revision) {
+                themeRevision = UiTheme.revision;
+                layoutHeader.run();
+                if (minimized) layoutTab();
+                else layoutWindow();
+            }
             if (minimized) placeTab();
         });
 
         // Keep overlay badge and resize handle synced to body bounds.
         body.update(() -> {
-            float handle = Scl.scl(RESIZE_SIZE);
+            // Rounded corners push what is in them inwards.
+            float inset = cornerInset();
+            float handle = Scl.scl(RESIZE_SIZE) + inset;
+            overlayWrap.margin(5f + inset / Scl.scl());
+            overlayWrap.invalidate();
             // Leave room for the resize handle when it is on the left.
             overlayWrap.setBounds(edge != null && edge.dirX > 0 && edge.dirY >= 0 ? handle : 0f, 0f, body.getWidth(), body.getHeight());
             // In the corner that faces the rest of the screen.
@@ -321,9 +343,22 @@ public class VirtualScreenWindow extends Table {
 
     private void layoutWindow() {
         clearChildren();
-        add(header).growX().height(HEADER_H).row();
-        add(colorStrip).growX().height(2f).row();
-        add(body).grow().pad(2f);
+        add(header).growX().height(UiTheme.header).row();
+        add(colorStrip).growX().height(UiTheme.strip).row();
+        add(body).grow().pad(CameraUi.viewPad());
+    }
+
+    /** The corners that are rounded: all while floating, and none that would leave gaps at the edge of the screen. */
+    private static int roundedCorners(Edge edge) {
+        if (edge == null) return RoundDraw.ALL;
+        if (!edge.isCorner()) return RoundDraw.NONE;
+        if (edge.dirY > 0) return edge.dirX > 0 ? RoundDraw.BOTTOM_LEFT : RoundDraw.BOTTOM_RIGHT;
+        return edge.dirX > 0 ? RoundDraw.TOP_LEFT : RoundDraw.TOP_RIGHT;
+    }
+
+    /** How far a rounded corner reaches into the view, in pixels. */
+    private float cornerInset() {
+        return (roundedCorners(edge) & RoundDraw.BOTTOM) == 0 ? 0f : CameraUi.viewRadius() * 0.3f;
     }
 
     private static float minWidth() {
@@ -362,12 +397,21 @@ public class VirtualScreenWindow extends Table {
     @Override
     public void draw() {
         if (previewEdge != null) drawSnapPreview();
-        super.draw();
-        // Yellow while pinned, the camera's color while used, otherwise a quiet gray.
+        if (minimized) {
+            super.draw();
+            return;
+        }
         boolean active = hovered || interacting || edge != null;
-        Draw.color(minimized ? CameraUi.BORDER : pinned ? Pal.accent : active ? cameraColor : CameraUi.BORDER, color.a);
-        Lines.stroke(Scl.scl(!minimized && (pinned || active) ? 2f : 1f));
-        Lines.rect(x + 0.5f, y + 0.5f, width - 1f, height - 1f);
+        float target = active || pinned ? 1f : 0f;
+        activeAmount = UiTheme.glow ? Mathf.lerp(activeAmount, target, Math.min(1f, Time.delta * 0.2f)) : target;
+
+        // Highlighted while pinned, the camera's color while used, otherwise a quiet color.
+        Color highlight = pinned ? UiTheme.ACCENT : cameraColor;
+        int corners = roundedCorners(edge);
+        CameraUi.drawWindow(x, y, width, height, header.getHeight(), corners, highlight, activeAmount, color.a);
+        super.draw();
+        RoundDraw.ring(x, y, width, height, CameraUi.radius(), pinned || active ? Scl.scl(UiTheme.border) : CameraUi.quietBorder(),
+                corners, pinned || active ? highlight : UiTheme.BORDER, color.a);
         Draw.reset();
     }
 
@@ -451,7 +495,7 @@ public class VirtualScreenWindow extends Table {
         ScrollPane pane = new ScrollPane(list);
         pane.setScrollingDisabled(true, false);
 
-        Table menu = new Table(CameraUi.fill(CameraUi.PANEL));
+        Table menu = new Table(CameraUi.PANEL);
         menu.touchable = Touchable.enabled;
         menu.margin(6f);
         menu.add(pane).maxHeight(Math.min(320f, Core.graphics.getHeight() * 0.6f / Scl.scl()));
@@ -514,7 +558,7 @@ public class VirtualScreenWindow extends Table {
     }
 
     private void addMenuButton(Table list, String text, Runnable onClick) {
-        TextButton button = new TextButton(text, Styles.cleart);
+        TextButton button = new TextButton(text, CameraUi.rowStyle());
         button.getLabel().setWrap(false);
         button.getLabel().setAlignment(Align.left);
         button.getLabelCell().padLeft(10f).padRight(10f);
@@ -636,22 +680,30 @@ public class VirtualScreenWindow extends Table {
             minimized = true;
             color.a = 1f;
 
-            clearChildren();
-            add(new Table(CameraUi.fill(cameraColor))).width(4f).growY();
-            Button tab = new Button(Styles.cleart);
-            tab.image(Icon.eyeOffSmall).size(20f).color(CameraUi.TEXT_DIM).padLeft(8f).padRight(8f);
-            tab.add(name()).growX().left();
-            tab.clicked(manager::toggleVisibility);
-            add(tab).grow();
+            layoutTab();
             setSize(Scl.scl(TAB_W), Scl.scl(TAB_H));
             placeTab();
         } else {
             minimized = false;
+            background(null);
             layoutWindow();
             setBounds(fullX, fullY, fullW, fullH);
             applySnapBounds();
             invalidateHierarchy();
         }
+    }
+
+    private void layoutTab() {
+        clearChildren();
+        background(CameraUi.BAR);
+        CameraUi.addTabMark(this, cameraColor);
+        Button tab = new Button(CameraUi.rowStyle());
+        Image eye = new Image(Icon.eyeOffSmall);
+        eye.update(() -> eye.setColor(UiTheme.TEXT));
+        tab.add(eye).size(20f).padLeft(8f).padRight(8f);
+        tab.add(name()).growX().left();
+        tab.clicked(manager::toggleVisibility);
+        add(tab).grow();
     }
 
     /** Tabs stack down the right edge, one slot per camera, so they never overlap. */
@@ -758,11 +810,10 @@ public class VirtualScreenWindow extends Table {
     /** Shows where the window will go when it is dropped. */
     private void drawSnapPreview() {
         findSnapBounds(previewEdge, snapBounds);
-        Draw.color(cameraColor, 0.25f);
-        Tex.whiteui.draw(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height);
-        Draw.color(cameraColor, 0.9f);
-        Lines.stroke(Scl.scl(2f));
-        Lines.rect(snapBounds.x + 1f, snapBounds.y + 1f, snapBounds.width - 2f, snapBounds.height - 2f);
+        int corners = roundedCorners(previewEdge);
+        RoundDraw.fill(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height, CameraUi.radius(), corners, cameraColor, 0.25f);
+        RoundDraw.ring(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height, CameraUi.radius(),
+                Scl.scl(UiTheme.border), corners, cameraColor, 0.9f);
         Draw.reset();
     }
 
@@ -794,7 +845,7 @@ public class VirtualScreenWindow extends Table {
         if (popout != null) {
             popout.setToolbar(new ExperimentalPopout.ToolbarState(pinned, followPlayerId != -1, assistEnabled()));
         }
-        titleLabel.setText(name());
+        nameTag.label.setText(name());
         if (followPlayerId == -1) {
             positionLabel.setText(World.toTile(camX) + ", " + World.toTile(camY));
         }
@@ -959,12 +1010,12 @@ public class VirtualScreenWindow extends Table {
         @Override
         public void draw() {
             TextureRegion region = cameraRenderer.getRegion();
+            float alpha = parentAlpha * VirtualScreenWindow.this.color.a;
+            int corners = roundedCorners(edge) & RoundDraw.BOTTOM;
             if (cameraRenderer.hasFrame() && region != null && region.texture != null) {
-                Draw.color(Color.white, parentAlpha * VirtualScreenWindow.this.color.a);
-                Draw.rect(region, x + width / 2f, y + height / 2f, width, height);
+                RoundDraw.image(region, x, y, width, height, CameraUi.viewRadius(), corners, alpha);
             } else {
-                Draw.color(CameraUi.VIEW_EMPTY, parentAlpha * VirtualScreenWindow.this.color.a);
-                Tex.whiteui.draw(x, y, width, height);
+                RoundDraw.fill(x, y, width, height, CameraUi.viewRadius(), corners, UiTheme.VIEW_EMPTY, alpha);
             }
             Draw.color();
         }
@@ -1055,11 +1106,11 @@ public class VirtualScreenWindow extends Table {
         }
 
         private float gripX(float inset, boolean flip) {
-            return flip ? x + Scl.scl(inset) : x + width - Scl.scl(inset);
+            return flip ? x + Scl.scl(inset) + cornerInset() : x + width - Scl.scl(inset) - cornerInset();
         }
 
         private float gripY(float inset, boolean flip) {
-            return flip ? y + height - Scl.scl(inset) : y + Scl.scl(inset);
+            return flip ? y + height - Scl.scl(inset) - cornerInset() : y + Scl.scl(inset) + cornerInset();
         }
     }
 }
