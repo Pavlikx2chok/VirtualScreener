@@ -45,6 +45,7 @@ public class VirtualScreenerMod extends Mod {
         attachHudControls();
 
         Events.run(EventType.Trigger.postDraw, manager::onPostDraw);
+        Events.run(EventType.Trigger.update, manager::onUpdate);
         Events.run(EventType.Trigger.update, this::handleHotkeys);
         Events.run(EventType.Trigger.update, this::checkMultiplayerStart);
         // Also covers switching straight from one server to another.

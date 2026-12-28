@@ -64,6 +64,8 @@ public class VirtualScreenWindow extends Table {
     private Table header, colorStrip, body;
     /** Set while this camera is shown in a desktop window instead of in the game. */
     private ExperimentalPopout popout;
+    /** Whether a new image has been drawn for the desktop window but not sent to it yet. */
+    private boolean popoutFrameWaiting = false;
 
     private String statusText = "";
     private float statusTimer = 0f;
@@ -483,6 +485,7 @@ public class VirtualScreenWindow extends Table {
         if (popout == null) return;
         popout.dispose();
         popout = null;
+        popoutFrameWaiting = false;
         visible = true;
     }
 
@@ -632,17 +635,20 @@ public class VirtualScreenWindow extends Table {
 
     private void renderPopoutFrame() {
         // Skip a refresh rather than draw images faster than the desktop can show them.
-        if (!popout.isReady()) return;
-        // Show the image from the last refresh, which the GPU has most likely finished by now.
-        if (cameraRenderer.hasFrame()) {
-            popout.showImage(cameraRenderer.readPixels(), cameraRenderer.getWidth(), cameraRenderer.getHeight(),
-                    windowTitle());
-        }
-
+        if (popoutFrameWaiting) return;
         int width = Math.max(1, popout.getViewWidth()), height = Math.max(1, popout.getViewHeight());
         // Desktop windows can be larger than the biggest camera image. Shrink it evenly, so it is not stretched.
         float shrink = Math.min(1f, Math.min((float) VirtualCameraRenderer.MAX_WIDTH / width, (float) VirtualCameraRenderer.MAX_HEIGHT / height));
         cameraRenderer.render(camX, camY, zoom * shrink, Math.round(width * shrink), Math.round(height * shrink));
+        popoutFrameWaiting = cameraRenderer.hasFrame();
+    }
+
+    /** Sends the image drawn in an earlier frame to the desktop window, once that can take it. */
+    public void sendPopoutFrame() {
+        if (popout == null || !popoutFrameWaiting || !popout.isReady() || !cameraRenderer.hasFrame()) return;
+        popoutFrameWaiting = false;
+        popout.showImage(cameraRenderer.readPixels(), cameraRenderer.getWidth(), cameraRenderer.getHeight(),
+                windowTitle());
     }
 
     public void dispose() {

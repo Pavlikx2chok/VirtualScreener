@@ -32,6 +32,8 @@ public class VirtualScreenManager {
             renderErrorLogged = true;
             renderingDisabled = true;
             Log.err("[VirtualScreener] Rendering error detected; disabling virtual camera passes to prevent crashes.", t);
+            // Posted, because this is called while a camera view is still being drawn.
+            Core.app.post(() -> Vars.ui.showInfoToast(Core.bundle.get("virtualscreens.renderError"), 6f));
         }
     }
 
@@ -104,6 +106,17 @@ public class VirtualScreenManager {
         renderingDisabled = false;
     }
 
+    /**
+     * Called on the update trigger, before the game draws. Reading a camera image waits for all drawing
+     * queued so far, so doing it here avoids waiting for the frame the game is about to draw.
+     */
+    public void onUpdate() {
+        if (renderingDisabled || !screensVisible) return;
+        for (VirtualScreenWindow win : windows) {
+            win.sendPopoutFrame();
+        }
+    }
+
     /** Called on postDraw trigger. */
     public void onPostDraw() {
         if (renderingDisabled || isRenderingVirtual || !screensVisible || windows.isEmpty()) {
@@ -151,8 +164,9 @@ public class VirtualScreenManager {
         long now = Time.nanos();
         float seconds = (now - lastFrameNanos) / 1_000_000_000f;
         lastFrameNanos = now;
-        // After a long pause, refresh each camera once instead of catching up.
-        refreshesDue = Math.min(refreshesDue + seconds * targetFps * windows.size, windows.size);
+        // After a long pause, refresh each camera once instead of catching up. The fraction above that is
+        // kept, as dropping it would make a single camera slower than the chosen rate.
+        refreshesDue = Math.min(refreshesDue + seconds * targetFps * windows.size, windows.size + 0.99f);
 
         while (refreshesDue >= 1f) {
             refreshesDue -= 1f;

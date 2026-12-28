@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'virtualscreens'
-version = '1.0.12'
+version = '1.0.13'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
