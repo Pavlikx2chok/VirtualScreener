@@ -1,0 +1,96 @@
+<p align="center"><img src="icon.png" width="128" alt=""></p>
+
+# Virtual Screener
+
+Watch several parts of the map at once. Virtual Screener is a client-side
+[Mindustry](https://github.com/Anuken/Mindustry) mod that adds up to 4 live camera windows,
+so you can keep an eye on a factory, a front line or a build while you play somewhere else.
+
+- **Live camera windows** that you can move, resize, zoom and pin in place.
+- **Split screen:** drag a window to an edge of the screen and the main view moves into the space that is left.
+- **Corner snapping:** drag a window to a corner to park it there, over the main view.
+- **Desktop windows** (experimental): move cameras out of the game, for example to a second monitor.
+- **Works on any server:** it runs only on your side, and servers do not need it.
+- **Respects fog of war:** cameras never show anything your team cannot see.
+
+## Requirements
+
+- Mindustry v8 (build 160). The mod is built against v160.9.
+- A desktop computer. **This is a desktop only mod:** on Android it only shows a message saying so,
+  and iOS cannot load Java mods at all.
+- Desktop windows are not available on macOS. Everything else in the mod does not depend on them.
+
+## Installation
+
+**From the game:** open **Mods → Mod Browser**, search for *Virtual Screener* and install it.
+
+**By hand:** download the `.jar` from the [latest release](../../releases/latest), then use
+**Mods → Import Mod → Import File** in the game.
+
+Restart the game afterwards.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Add a camera at your current view | <kbd>F9</kbd> |
+| Hide or show all cameras (adds one if there are none) | <kbd>F8</kbd> |
+| Move the camera | Right-drag inside its window |
+| Zoom | Scroll inside its window |
+| Move the window | Drag its title bar |
+| Resize the window | Drag its corner |
+| Snap the window | Drag it to an edge or corner of the screen |
+| Unsnap the window | Drag its title bar away from the edge |
+
+Both keys can be changed in the game's controls settings. Hidden cameras collapse into small tabs.
+A small bar on the left of the screen also adds and hides cameras, and can be dragged anywhere.
+
+In a desktop window, drag with the mouse to move the camera. Closing the window puts the
+camera back in the game.
+
+## Settings
+
+Found under **Settings → Virtual Screener**.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Camera refresh rate | 30 FPS | Lower it if cameras slow the game down |
+| Window opacity when not hovered | 85% | Fades floating windows you are not using |
+| Snapped window size | 50% | Part of the screen used by cameras at the edges |
+| Corner window size | 50% | Part of the screen used by cameras in the corners |
+| Split screen with snapped cameras | On | Moves the main view and the game's menus into the free part of the screen |
+| Cheating pre-cautions | On | See below |
+| Turn pre-cautions on when joining or hosting | On | Turns them back on for every multiplayer game |
+| Show cameras in desktop windows | Off | Opens each camera in its own window outside the game (experimental) |
+
+### Cheating pre-cautions
+
+The mod can also follow players with a camera and show information about a tile you click in a
+camera window. Some servers may see this as an unfair advantage and kick or ban you for it, so
+both are unavailable until you turn **Cheating pre-cautions** off and accept the warning.
+Fog of war still applies to them. Check the server's rules first.
+
+## Troubleshooting
+
+- **Cameras freeze while I use a desktop window.** Turn off *Pause In Background* and
+  *Fullscreen* in the game settings.
+- **"Cameras stopped after a drawing error".** Reload the map to use them again. If it keeps
+  happening, please open an [issue](../../issues) with your game version, your other mods and
+  the game's log.
+
+## Building
+
+You need JDK 17 or newer. The Android SDK is not needed.
+
+```sh
+./gradlew clean deploy
+```
+
+The mod is written to `build/deploy/VirtualScreener-<version>.jar`. Use `gradlew.bat` on Windows.
+
+## License
+
+Copyright (C) 2026 pavlo
+
+Virtual Screener is free software under the [GNU General Public License v3.0](LICENSE),
+the same license as Mindustry.

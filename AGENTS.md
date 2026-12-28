@@ -21,6 +21,11 @@ All sources are in `src/main/java/virtualscreens/`.
 
 `bundles/bundle.properties` holds setting names, tooltips and messages.
 `mod.hjson` is the mod metadata. `build.gradle` holds the game and Arc dependencies.
+`icon.png` is the icon shown in the mod list and mod browser.
+`.github/workflows/` builds every push, and publishes a release for every version tag.
+
+The mod is desktop only. On mobile, `init` only shows a popup saying so. The `dex` task in `build.gradle`
+adds the `classes.dex` that Android needs to get that far.
 
 ## After every change to the mod
 
@@ -36,6 +41,13 @@ The build does not install the mod. To test it, close Mindustry, then replace th
 `VirtualScreener-*.jar` in `~/.local/share/Mindustry/mods/` with the new one.
 
 There are no automated tests; behaviour has to be checked in the game.
+
+## Releasing
+
+The Mindustry mod browser finds the repository by its `mindustry-mod` topic and installs the JAR
+from the latest GitHub release. To release, push a tag that matches the version, such as `v1.1.9`.
+The release workflow stops if the tag and the two version numbers differ.
+Update `README.md` when controls or settings change.
 
 ## Rules for the code
 

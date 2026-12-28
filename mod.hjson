@@ -6,6 +6,8 @@ description:
 '''
 Adds up to 4 live camera windows, so you can keep an eye on a factory, a front line or a build while you play somewhere else.
 
+Desktop only: this mod does not work on phones or tablets.
+
 Controls
 F9 adds a camera at your current view, F8 hides or shows them all. Both keys can be changed in the controls settings.
 Right-drag inside a window to move the camera and scroll to zoom. Drag the title bar to move the window and its corner to resize it.
@@ -16,7 +18,7 @@ Refresh rate and opacity can be changed in the settings.
 
 Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
 '''
-version: "1.0.18"
+version: "1.1.9"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'virtualscreens'
-version = '1.0.18'
+version = '1.1.9'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -12,13 +12,19 @@ java {
 
 repositories {
     mavenCentral()
+    google()
     maven { url = 'https://maven.xpdustry.com/mindustry/' }
     maven { url = 'https://jitpack.io' }
+}
+
+configurations {
+    d8
 }
 
 dependencies {
     compileOnly 'com.github.Anuken.Mindustry:core:v160.9'
     compileOnly 'com.github.Anuken.Arc:arc-core:v160.9'
+    d8 'com.android.tools:r8:9.6.3'
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -26,11 +32,33 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 17
 }
 
+// Android can only load classes.dex. The mod is desktop only, but needs this to say so there.
+tasks.register('dex', JavaExec) {
+    def classes = sourceSets.main.output.classesDirs
+    def libraries = configurations.compileClasspath
+    def outDir = layout.buildDirectory.dir('dex')
+    inputs.files(classes, libraries)
+    outputs.dir(outDir)
+    classpath = configurations.d8
+    mainClass = 'com.android.tools.r8.D8'
+    doFirst {
+        def out = outDir.get().asFile
+        delete out
+        out.mkdirs()
+        args = ['--release', '--min-api', '21', '--lib', System.getProperty('java.home'), '--output', out.path] +
+                libraries.files.collectMany { ['--classpath', it.path] } +
+                classes.asFileTree.matching { include '**/*.class' }.files*.path
+    }
+}
+
 jar {
     archiveBaseName.set('VirtualScreener')
     archiveClassifier.set('')
+    from tasks.named('dex')
     from(rootDir) {
         include 'mod.hjson'
+        include 'icon.png'
+        include 'LICENSE'
         include 'bundles/**'
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

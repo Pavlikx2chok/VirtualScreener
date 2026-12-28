@@ -52,6 +52,13 @@ public class VirtualScreenerMod extends Mod {
 
     @Override
     public void init() {
+        if (Vars.mobile) {
+            // Nothing else is set up. The menu has to be there first for the dialog to stay on top.
+            Events.on(EventType.ClientLoadEvent.class, e ->
+                    Vars.ui.showInfoText("@virtualscreens.desktopOnly.title", "@virtualscreens.desktopOnly.text"));
+            return;
+        }
+
         registerKeyBinds();
         registerSettings();
         attachHudControls();
