@@ -29,7 +29,7 @@ adds the `classes.dex` that Android needs to get that far.
 
 ## After every change to the mod
 
-1. Raise the patch version by 0.0.1 (for example 1.0.8 to 1.0.9) in **both**
+1. Raise the patch version by 0.0.1 (for example 1.0.6 to 1.0.7, 1.0.9 to 1.1.0) in **both**
    `mod.hjson` (`version`) and `build.gradle` (`version`). They must match.
 2. Rebuild: `./gradlew clean deploy`
 3. Check that the build succeeds and `build/deploy/VirtualScreener-<version>.jar` exists.
