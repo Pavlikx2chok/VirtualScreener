@@ -161,7 +161,7 @@ public class VirtualScreenManager {
 
     /** The part of the screen that cameras at its edges leave free. Ones in corners do not count. */
     void findFreeArea(Rect out) {
-        float left = 0f, bottom = 0f, right = Core.graphics.getWidth(), top = Core.graphics.getHeight();
+        float left = 0f, bottom = 0f, right = Device.width(), top = Device.height();
         if (screensVisible) {
             for (VirtualScreenWindow win : windows) {
                 VirtualScreenWindow.Edge edge = win.getSnapEdge();
@@ -177,20 +177,30 @@ public class VirtualScreenManager {
             }
         }
         // With too little left in one direction, act as if nothing was covered there.
-        if (right - left < Core.graphics.getWidth() * MIN_FREE) {
+        if (right - left < Device.width() * MIN_FREE) {
             left = 0f;
-            right = Core.graphics.getWidth();
+            right = Device.width();
         }
-        if (top - bottom < Core.graphics.getHeight() * MIN_FREE) {
+        if (top - bottom < Device.height() * MIN_FREE) {
             bottom = 0f;
-            top = Core.graphics.getHeight();
+            top = Device.height();
         }
         out.set(left, bottom, right - left, top - bottom);
     }
 
     /** Whether cameras open in their own desktop windows. */
     public static boolean popoutsEnabled() {
-        return Core.settings.getBool("virtualscreens.popout", false) && ExperimentalPopout.isSupported();
+        return Core.settings.getBool("virtualscreens.popout", false) && popoutsSupported();
+    }
+
+    /** Android has no Swing, so there the popout class must not even be loaded. */
+    static boolean popoutsSupported() {
+        return !Device.isTouch() && ExperimentalPopout.isSupported();
+    }
+
+    /** Android devices are weaker and run on a battery. */
+    static int defaultFps() {
+        return Device.isTouch() ? 20 : 30;
     }
 
     /** Tells the player when a game setting will freeze cameras once a desktop window is clicked. */
@@ -222,7 +232,7 @@ public class VirtualScreenManager {
      * of drawing every camera in the same one.
      */
     private void refreshCameras() {
-        int targetFps = Math.max(5, Math.min(60, Core.settings.getInt("virtualscreens.fps", 30)));
+        int targetFps = Math.max(5, Math.min(60, Core.settings.getInt("virtualscreens.fps", defaultFps())));
         long now = Time.nanos();
         float seconds = (now - lastFrameNanos) / 1_000_000_000f;
         lastFrameNanos = now;

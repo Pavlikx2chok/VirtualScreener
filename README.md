@@ -13,7 +13,8 @@ so you can keep an eye on a factory, a front line or a build while you play some
 - **Live camera windows** that you can move, resize, zoom and pin in place.
 - **Split screen:** drag a window to an edge of the screen and the main view moves into the space that is left.
 - **Corner snapping:** drag a window to a corner to park it there, over the main view.
-- **Desktop windows** (experimental): move cameras out of the game, for example to a second monitor.
+- **Desktop windows** (experimental, desktop only): move cameras out of the game, for example to a second monitor.
+- **Android support:** touch controls made for tablets. Phones work too, but are experimental.
 - **Works on any server:** it runs only on your side, and servers do not need it.
 - **Respects fog of war:** cameras never show anything your team cannot see.
 
@@ -30,9 +31,16 @@ so you can keep an eye on a factory, a front line or a build while you play some
 ## Requirements
 
 - Mindustry v8 (build 160). The mod is built against v160.9.
-- A desktop computer. **This is a desktop only mod:** on Android it only shows a message saying so,
-  and iOS cannot load Java mods at all.
-- Desktop windows are not available on macOS. Everything else in the mod does not depend on them.
+- One of these devices:
+
+| Device | Support |
+| --- | --- |
+| Desktop (Windows, Linux, macOS) | Full |
+| Android tablet | Supported, with touch controls |
+| Android phone | Experimental: there is little room for camera windows, and they can slow the game down |
+| iPhone and iPad | Not possible: the game cannot load Java mods on iOS |
+
+- Desktop windows are not available on macOS and Android. Everything else in the mod does not depend on them.
 
 ## Installation
 
@@ -41,9 +49,11 @@ so you can keep an eye on a factory, a front line or a build while you play some
 **By hand:** download the `.jar` from the [latest release](../../releases/latest), then use
 **Mods → Import Mod → Import File** in the game.
 
-Restart the game afterwards.
+Restart the game afterwards. The same `.jar` works on desktop and Android.
 
 ## Controls
+
+### Desktop
 
 | Action | Input |
 | --- | --- |
@@ -59,6 +69,23 @@ Restart the game afterwards.
 Both keys can be changed under **Settings → Virtual Screener** or in the game's controls settings. Hidden cameras collapse into small tabs.
 A small bar on the left of the screen also adds and hides cameras, and can be dragged anywhere.
 
+### Android
+
+| Action | Touch |
+| --- | --- |
+| Add a camera at your current view | Tap **+** on the small bar on the left of the screen |
+| Hide or show all cameras | Tap the eye on the bar, or a camera's tab |
+| Move the camera | Drag inside its window with one finger |
+| Zoom | Pinch inside its window |
+| Move the window | Drag its title bar |
+| Resize the window | Drag its corner |
+| Snap the window | Drag it to an edge or corner of the screen |
+
+Buttons are larger than on desktop, and cameras are kept inside the area that notches leave free.
+The keys above also work with a keyboard connected.
+
+### Desktop windows
+
 In a desktop window, drag with the mouse to move the camera. Closing the window puts the
 camera back in the game.
 
@@ -68,16 +95,16 @@ Found under **Settings → Virtual Screener**.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Camera refresh rate | 30 FPS | Lower it if cameras slow the game down |
-| Window opacity when not hovered | 85% | Fades floating windows you are not using |
+| Camera refresh rate | 30 FPS (20 on Android) | Lower it if cameras slow the game down |
+| Window opacity when not in use | 85% | Fades floating windows you are not using |
 | Snapped window size | 50% | Part of the screen used by cameras at the edges |
 | Corner window size | 50% | Part of the screen used by cameras in the corners |
 | Split screen with snapped cameras | On | Moves the main view and the game's menus into the free part of the screen |
-| Keys | <kbd>F4</kbd>, <kbd>F2</kbd> | Changes the keys that add and hide cameras |
+| Keys | <kbd>F4</kbd>, <kbd>F2</kbd> | Changes the keys that add and hide cameras (desktop only) |
 | Style | New | How the mod looks, see below |
 | Cheating pre-cautions | On | See below |
 | Turn pre-cautions on when joining or hosting | On | Turns them back on for every multiplayer game |
-| Show cameras in desktop windows | Off | Opens each camera in its own window outside the game (experimental) |
+| Show cameras in desktop windows | Off | Opens each camera in its own window outside the game (experimental, desktop only) |
 
 ### Styles
 
@@ -91,7 +118,7 @@ Desktop windows keep their plain look.
 
 ### Cheating pre-cautions
 
-The mod can also follow players with a camera and show information about a tile you click in a
+The mod can also follow players with a camera and show information about a tile you click or tap in a
 camera window. Some servers may see this as an unfair advantage and kick or ban you for it, so
 both are unavailable until you turn **Cheating pre-cautions** off and accept the warning.
 Fog of war still applies to them. Check the server's rules first.
@@ -116,6 +143,8 @@ Found a mod that does not work with this one? Please open an [issue](../../issue
 
 ## Troubleshooting
 
+- **Cameras slow down my phone or tablet.** Lower *Camera refresh rate*, make the windows smaller
+  or use fewer of them.
 - **Cameras freeze while I use a desktop window.** Turn off *Pause In Background* and
   *Fullscreen* in the game settings.
 - **"Cameras stopped after a drawing error".** Reload the map to use them again. If it keeps
@@ -130,7 +159,7 @@ You need JDK 17 or newer. The Android SDK is not needed.
 ./gradlew clean deploy
 ```
 
-The mod is written to `build/deploy/VirtualScreener-<version>.jar`. Use `gradlew.bat` on Windows.
+The mod is written to `build/deploy/VirtualScreener-<version>.jar`, for both desktop and Android. Use `gradlew.bat` on Windows.
 
 ## License
 

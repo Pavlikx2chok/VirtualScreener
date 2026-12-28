@@ -1,7 +1,7 @@
 # Virtual Screener
 
 A client-side Java mod for Mindustry (v160.9) that adds up to 4 picture-in-picture
-camera windows for watching builds, units, factories or map areas.
+camera windows for watching builds, units, factories or map areas. It runs on desktop and Android.
 F2 hides the windows (they collapse into small tabs) or restores them, F4 adds one.
 
 ## Layout
@@ -16,6 +16,7 @@ All sources are in `src/main/java/virtualscreens/`.
 | `BlockViewSwap.java` | Gives cameras their own visible-block lists (private game fields, by reflection) |
 | `VirtualScreenWindow.java` | Window UI: drag, resize, pin, snap, follow, click info |
 | `SplitView.java` | Split screen: moves the main view (only while drawing) and the game's HUD into the area snapped cameras leave free |
+| `Device.java` | Touch and phone detection, and the area for the interface without notches |
 | `UiTheme.java` | The New, Legacy and Custom looks: all colors, sizes and effects, read from the settings every frame |
 | `StyleSettings.java` | Settings rows for the look: preset buttons, preview, custom sizes and colors |
 | `RoundDraw.java` | Smooth rounded shapes, outlines, glows and gradients |
@@ -27,8 +28,17 @@ All sources are in `src/main/java/virtualscreens/`.
 `icon.png` is the icon shown in the mod list and mod browser.
 `.github/workflows/` builds every push, and publishes a release for every version tag.
 
-The mod is desktop only. On mobile, `init` only shows a popup saying so. The `dex` task in `build.gradle`
-adds the `classes.dex` that Android needs to get that far.
+## Android
+
+Tablets come first and phones are experimental. iOS cannot load Java mods.
+
+- The `dex` task in `build.gradle` adds the `classes.dex` that Android loads instead of the class files.
+- Android has no Swing or AWT. Only `ExperimentalPopout` may use them, and it must not be loaded there:
+  check `VirtualScreenManager.popoutsSupported()` first.
+- Touch behaviour depends on `Device.isTouch()`. Touches arrive as `KeyCode.mouseLeft` with a pointer number,
+  and there is no hovering.
+- Use `Device.width()` and `Device.height()` to place interface elements, not `Core.graphics`. Element positions
+  start at the safe area's corner, while `event.stageX` and drawing use the whole screen.
 
 ## After every change to the mod
 

@@ -161,7 +161,7 @@ final class StyleSettings {
 
     private static class CustomSize extends SettingsTable.SliderSetting {
         CustomSize(UiTheme.Size size) {
-            super(size.key(), size.modern(), size.min(), size.max(), size.step(), i -> i + size.unit(), i -> {
+            super(size.key(), Math.max(size.modern(), size.lowest()), size.lowest(), size.max(), size.step(), i -> i + size.unit(), i -> {
             });
         }
 

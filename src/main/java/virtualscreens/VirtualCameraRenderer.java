@@ -34,6 +34,8 @@ public class VirtualCameraRenderer implements Disposable {
     public static final int MIN_HEIGHT = 120;
     public static final int MAX_WIDTH = 1920;
     public static final int MAX_HEIGHT = 1080;
+    /** Longest side of a view on Android. */
+    public static final int TOUCH_MAX_SIZE = 1280;
 
     private FrameBuffer fbo;
     /** Stands in for the game's screen-sized effect buffer, which would be wasteful for a small view. */

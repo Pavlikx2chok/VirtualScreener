@@ -6,19 +6,23 @@ description:
 '''
 Adds up to 4 live camera windows, so you can keep an eye on a factory, a front line or a build while you play somewhere else.
 
-Desktop only: this mod does not work on phones or tablets.
+Works on desktop and Android. Android support is made for tablets; phones are experimental. iOS cannot load Java mods.
 
-Controls
+Controls on desktop
 F4 adds a camera at your current view, F2 hides or shows them all. Both keys can be changed in the mod's settings or the controls settings.
 Right-drag inside a window to move the camera and scroll to zoom. Drag the title bar to move the window and its corner to resize it.
 
+Controls on Android
+Use the small bar on the left of the screen to add cameras and to hide or show them.
+Drag inside a window with one finger to move the camera and pinch to zoom. Drag the title bar to move the window and its corner to resize it.
+
 Features
-Drag a window to an edge of the screen for a split screen, or to a corner to snap it there, pin it in place, or move cameras to separate desktop windows (experimental).
+Drag a window to an edge of the screen for a split screen, or to a corner to snap it there, pin it in place, or move cameras to separate desktop windows (experimental, desktop only).
 Refresh rate, opacity and the look of the windows can be changed in the settings: pick the New or Legacy style, or make your own.
 
 Client-side only: servers do not need the mod, and cameras never show anything hidden by fog of war.
 '''
-version: "1.2.1"
+version: "1.2.2"
 minGameVersion: 160
 main: "virtualscreens.VirtualScreenerMod"
 java: true

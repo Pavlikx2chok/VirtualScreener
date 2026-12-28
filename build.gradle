@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'virtualscreens'
-version = '1.2.1'
+version = '1.2.2'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -32,7 +32,7 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 17
 }
 
-// Android can only load classes.dex. The mod is desktop only, but needs this to say so there.
+// Android cannot run normal class files, so the JAR also holds the whole mod as classes.dex.
 tasks.register('dex', JavaExec) {
     def classes = sourceSets.main.output.classesDirs
     def libraries = configurations.compileClasspath

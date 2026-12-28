@@ -46,11 +46,18 @@ public class VirtualScreenWindow extends Table {
     private static final float MIN_WINDOW_W = 340f;
     private static final float MIN_WINDOW_H = 190f;
     private static final float RESIZE_SIZE = 22f;
+    /** Android screens are smaller, but fingers need more room than a mouse. */
+    private static final float TOUCH_MIN_WINDOW_W = 260f, TOUCH_MIN_WINDOW_H = 170f, TOUCH_RESIZE_SIZE = 44f;
+    private static final float TOUCH_ROW = 48f;
+    /** How far a finger may move and still count as a tap. */
+    private static final float TAP_DISTANCE = 10f;
     private static final float TAB_W = 130f;
     private static final float TAB_H = 34f;
 
     /** How close the mouse must be to a screen edge to snap a dragged window there. */
     private static final float SNAP_MOUSE = 12f;
+    /** The same for a finger, which cannot reach the very edge as easily. */
+    private static final float TOUCH_SNAP = 24f;
     /** How far past a screen edge a window must be dragged to snap there. */
     private static final float SNAP_PUSH = 40f;
     /** How far a snapped window must be dragged to come loose. */
@@ -150,10 +157,15 @@ public class VirtualScreenWindow extends Table {
 
         cameraColor = UiTheme.cameraColor(screenId);
         touchable = Touchable.enabled;
-        setSize(Scl.scl(420f), Scl.scl(290f));
+        if (Device.isTouch()) {
+            setSize(Mathf.clamp(Device.width() * 0.45f, minWidth(), Math.max(minWidth(), Scl.scl(420f))),
+                    Mathf.clamp(Device.height() * 0.45f, minHeight(), Math.max(minHeight(), Scl.scl(290f))));
+        } else {
+            setSize(Scl.scl(420f), Scl.scl(290f));
+        }
         setPosition(
-                Mathf.clamp(Core.graphics.getWidth() - getWidth() - 24f - (screenId * 24f), 20f, Math.max(20f, Core.graphics.getWidth() - getWidth() - 10f)),
-                Mathf.clamp(Core.graphics.getHeight() - getHeight() - 90f - (screenId * 24f), 20f, Math.max(20f, Core.graphics.getHeight() - getHeight() - 10f))
+                Mathf.clamp(Device.width() - getWidth() - 24f - (screenId * 24f), 20f, Math.max(20f, Device.width() - getWidth() - 10f)),
+                Mathf.clamp(Device.height() - getHeight() - 90f - (screenId * 24f), 20f, Math.max(20f, Device.height() - getHeight() - 10f))
         );
 
         // Hover tracking for unfocused transparency and capturing scroll focus so main camera never zooms.
@@ -237,6 +249,8 @@ public class VirtualScreenWindow extends Table {
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
                 if (button != KeyCode.mouseLeft || pinned) return false;
+                // A second finger must not take over the drag.
+                if (dragging && pointer != 0) return false;
                 if (event.targetActor != null && isInsideButton(event.targetActor)) return false;
                 startX = event.stageX;
                 startY = event.stageY;
@@ -263,10 +277,10 @@ public class VirtualScreenWindow extends Table {
                     offsetY = floatH - fromTop;
                 }
                 float left = event.stageX - offsetX, bottom = event.stageY - offsetY;
-                previewEdge = findSnapEdge(event.stageX, event.stageY, left, bottom);
+                previewEdge = findSnapEdge(event.stageX - Core.scene.marginLeft, event.stageY - Core.scene.marginBottom, left, bottom);
                 setPosition(
-                        Mathf.clamp(left, 0f, Math.max(0f, Core.graphics.getWidth() - getWidth())),
-                        Mathf.clamp(bottom, 0f, Math.max(0f, Core.graphics.getHeight() - getHeight()))
+                        Mathf.clamp(left, 0f, Math.max(0f, Device.width() - getWidth())),
+                        Mathf.clamp(bottom, 0f, Math.max(0f, Device.height() - getHeight()))
                 );
             }
 
@@ -329,7 +343,7 @@ public class VirtualScreenWindow extends Table {
         body.update(() -> {
             // Rounded corners push what is in them inwards.
             float inset = cornerInset();
-            float handle = Scl.scl(RESIZE_SIZE) + inset;
+            float handle = Scl.scl(Device.isTouch() ? TOUCH_RESIZE_SIZE : RESIZE_SIZE) + inset;
             overlayWrap.margin(5f + inset / Scl.scl());
             overlayWrap.invalidate();
             // Leave room for the resize handle when it is on the left.
@@ -362,11 +376,11 @@ public class VirtualScreenWindow extends Table {
     }
 
     private static float minWidth() {
-        return Scl.scl(MIN_WINDOW_W);
+        return Scl.scl(Device.isTouch() ? TOUCH_MIN_WINDOW_W : MIN_WINDOW_W);
     }
 
     private static float minHeight() {
-        return Scl.scl(MIN_WINDOW_H);
+        return Scl.scl(Device.isTouch() ? TOUCH_MIN_WINDOW_H : MIN_WINDOW_H);
     }
 
     private String name() {
@@ -383,7 +397,8 @@ public class VirtualScreenWindow extends Table {
     }
 
     private void claimScrollFocus() {
-        if (Core.scene != null && viewport != null && !minimized) {
+        // There is no wheel on a touch screen, and nothing would give the focus back.
+        if (Core.scene != null && viewport != null && !minimized && !Device.isTouch()) {
             Core.scene.setScrollFocus(viewport);
         }
     }
@@ -498,19 +513,20 @@ public class VirtualScreenWindow extends Table {
         Table menu = new Table(CameraUi.PANEL);
         menu.touchable = Touchable.enabled;
         menu.margin(6f);
-        menu.add(pane).maxHeight(Math.min(320f, Core.graphics.getHeight() * 0.6f / Scl.scl()));
+        menu.add(pane).maxHeight(Math.min(320f, Device.height() * 0.6f / Scl.scl()));
         menu.pack();
 
         // Open under the button, kept on screen.
-        Vec2 pos = followButton.localToStageCoordinates(new Vec2(0f, 0f));
+        Vec2 pos = followButton.localToStageCoordinates(new Vec2(0f, 0f))
+                .sub(Core.scene.marginLeft, Core.scene.marginBottom);
         menu.setPosition(
-                Mathf.clamp(pos.x, 0f, Math.max(0f, Core.graphics.getWidth() - menu.getWidth())),
-                Mathf.clamp(pos.y - menu.getHeight(), 0f, Math.max(0f, Core.graphics.getHeight() - menu.getHeight()))
+                Mathf.clamp(pos.x, 0f, Math.max(0f, Device.width() - menu.getWidth())),
+                Mathf.clamp(pos.y - menu.getHeight(), 0f, Math.max(0f, Device.height() - menu.getHeight()))
         );
 
         menu.update(() -> {
             boolean clickedOutside = false;
-            if (Core.input.keyTap(KeyCode.mouseLeft) || Core.input.keyTap(KeyCode.mouseRight)) {
+            if (Core.input.justTouched() || Core.input.keyTap(KeyCode.mouseRight)) {
                 Element hit = Core.scene.hit(Core.input.mouseX(), Core.input.mouseY(), true);
                 clickedOutside = hit == null || (!hit.isDescendantOf(menu) && !hit.isDescendantOf(followButton));
             }
@@ -566,7 +582,7 @@ public class VirtualScreenWindow extends Table {
             onClick.run();
             closeFollowMenu();
         });
-        list.add(button).height(34f).row();
+        list.add(button).height(Device.isTouch() ? TOUCH_ROW : 34f).row();
     }
 
     private void closeFollowMenu() {
@@ -593,7 +609,7 @@ public class VirtualScreenWindow extends Table {
 
     /** Moves the camera into its own desktop window and hides the one in the game. */
     public void popOut() {
-        if (popout != null || !ExperimentalPopout.isSupported()) return;
+        if (popout != null || !VirtualScreenManager.popoutsSupported()) return;
         closeFollowMenu();
         releaseScrollFocus();
         hovered = false;
@@ -661,6 +677,16 @@ public class VirtualScreenWindow extends Table {
         zoom = Mathf.clamp(zoom * (in ? 1.18f : 0.85f), 0.25f, 8f);
     }
 
+    /** Zooms by a pinch. The place between the fingers stays there, unless the camera is held in place. */
+    private void pinch(float factor, float localX, float localY) {
+        float before = zoom;
+        zoom = Mathf.clamp(zoom * factor, 0.25f, 8f);
+        if (pinned || followPlayerId != -1) return;
+        float fromMiddleX = localX - viewport.getWidth() / 2f, fromMiddleY = localY - viewport.getHeight() / 2f;
+        camX += fromMiddleX / before - fromMiddleX / zoom;
+        camY += fromMiddleY / before - fromMiddleY / zoom;
+    }
+
     /** Collapses the window into a small tab while cameras are hidden, or restores it. */
     public void setMinimized(boolean minimize) {
         if (minimize == minimized) return;
@@ -681,7 +707,7 @@ public class VirtualScreenWindow extends Table {
             color.a = 1f;
 
             layoutTab();
-            setSize(Scl.scl(TAB_W), Scl.scl(TAB_H));
+            setSize(Scl.scl(TAB_W), Scl.scl(tabHeight()));
             placeTab();
         } else {
             minimized = false;
@@ -709,15 +735,21 @@ public class VirtualScreenWindow extends Table {
     /** Tabs stack down the right edge, one slot per camera, so they never overlap. */
     private void placeTab() {
         int slot = Math.max(0, manager.getWindows().indexOf(this, true));
-        // Starts below the minimap.
-        setPosition(Core.graphics.getWidth() - getWidth(),
-                Core.graphics.getHeight() - Scl.scl(200f + slot * (TAB_H + 4f)));
+        // Starts below the minimap, which is off by default on Android. Without it, tabs start higher to stay
+        // clear of the block menu.
+        float top = Device.isTouch() && !Core.settings.getBool("minimap") ? 60f : 200f;
+        setPosition(Device.width() - getWidth(),
+                Device.height() - Scl.scl(top + slot * (tabHeight() + 4f)));
+    }
+
+    private static float tabHeight() {
+        return Device.isTouch() ? TOUCH_ROW : TAB_H;
     }
 
     /** Finds the edge a dragged window should snap to, from the mouse and the position it is pulled to. */
     private Edge findSnapEdge(float mouseX, float mouseY, float left, float bottom) {
-        float screenW = Core.graphics.getWidth(), screenH = Core.graphics.getHeight();
-        float near = Scl.scl(SNAP_MOUSE), zone = Scl.scl(CORNER_ZONE);
+        float screenW = Device.width(), screenH = Device.height();
+        float near = Scl.scl(Device.isTouch() ? TOUCH_SNAP : SNAP_MOUSE), zone = Scl.scl(CORNER_ZONE);
         int dirX = side(mouseX, near, screenW), dirY = side(mouseY, near, screenH);
         if (dirX != 0 || dirY != 0) {
             // At one edge, being near its end is enough for the corner.
@@ -753,7 +785,7 @@ public class VirtualScreenWindow extends Table {
 
     /** The area this window gets at an edge. Windows at the same edge share it evenly. */
     private void findSnapBounds(Edge target, Rect out) {
-        float screenW = Core.graphics.getWidth(), screenH = Core.graphics.getHeight();
+        float screenW = Device.width(), screenH = Device.height();
         int slots = 0, slot = 0;
         boolean leftUsed = false, rightUsed = false;
         for (VirtualScreenWindow win : manager.getWindows()) {
@@ -810,6 +842,9 @@ public class VirtualScreenWindow extends Table {
     /** Shows where the window will go when it is dropped. */
     private void drawSnapPreview() {
         findSnapBounds(previewEdge, snapBounds);
+        // Drawing happens in screen positions.
+        snapBounds.x += Core.scene.marginLeft;
+        snapBounds.y += Core.scene.marginBottom;
         int corners = roundedCorners(previewEdge);
         RoundDraw.fill(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height, CameraUi.radius(), corners, cameraColor, 0.25f);
         RoundDraw.ring(snapBounds.x, snapBounds.y, snapBounds.width, snapBounds.height, CameraUi.radius(),
@@ -852,6 +887,7 @@ public class VirtualScreenWindow extends Table {
 
         // Keep snapped window fitted to viewport changes.
         applySnapBounds();
+        if (Device.isTouch()) fitToScreen();
 
         // Unfocused floating windows fade only slightly while playing normally.
         float targetAlpha = (pinned || hovered || interacting || edge != null)
@@ -866,6 +902,14 @@ public class VirtualScreenWindow extends Table {
         }
     }
 
+    /** Keeps a floating window reachable after the device was turned. */
+    private void fitToScreen() {
+        if (edge != null || interacting || minimized) return;
+        float w = Math.min(getWidth(), Device.width()), h = Math.min(getHeight(), Device.height());
+        float left = Mathf.clamp(x, 0f, Device.width() - w), bottom = Mathf.clamp(y, 0f, Device.height() - h);
+        if (w != getWidth() || h != getHeight() || left != x || bottom != y) setBounds(left, bottom, w, h);
+    }
+
     /** Title for the desktop window, which cannot show the game's color codes. */
     private String windowTitle() {
         return name() + " - " + Strings.stripColors(positionLabel.getText().toString());
@@ -878,7 +922,9 @@ public class VirtualScreenWindow extends Table {
         }
         int vw = Math.max(VirtualCameraRenderer.MIN_WIDTH, Math.round(viewport.getWidth()));
         int vh = Math.max(VirtualCameraRenderer.MIN_HEIGHT, Math.round(viewport.getHeight()));
-        renderView(vw, vh, VirtualCameraRenderer.MAX_WIDTH, VirtualCameraRenderer.MAX_HEIGHT);
+        // Android screens have many small pixels, and weaker graphics chips to fill them.
+        if (Device.isTouch()) renderView(vw, vh, VirtualCameraRenderer.TOUCH_MAX_SIZE, VirtualCameraRenderer.TOUCH_MAX_SIZE);
+        else renderView(vw, vh, VirtualCameraRenderer.MAX_WIDTH, VirtualCameraRenderer.MAX_HEIGHT);
     }
 
     /** Draws the view for the given size. Above the limit, it is shrunk evenly, so it is not stretched. */
@@ -956,6 +1002,7 @@ public class VirtualScreenWindow extends Table {
     private class ViewportElement extends Element {
         ViewportElement() {
             touchable = Touchable.enabled;
+            if (Device.isTouch()) addListener(new TouchControls());
             addListener(new InputListener() {
                 float lastX, lastY;
                 boolean rightDragging = false;
@@ -968,12 +1015,12 @@ public class VirtualScreenWindow extends Table {
                         interacting = true;
                         lastX = x;
                         lastY = y;
-                        toFront();
+                        VirtualScreenWindow.this.toFront();
                         claimScrollFocus();
                         return true;
                     }
-                    if (button == KeyCode.mouseLeft) {
-                        toFront();
+                    if (button == KeyCode.mouseLeft && !Device.isTouch()) {
+                        VirtualScreenWindow.this.toFront();
                         claimScrollFocus();
                         handleViewportClick(x, y);
                         return true;
@@ -1021,6 +1068,86 @@ public class VirtualScreenWindow extends Table {
         }
     }
 
+    /** One finger moves the camera, two fingers zoom, and a tap is a click. */
+    private class TouchControls extends InputListener {
+        private static final int NONE = -1;
+
+        private int first = NONE, second = NONE;
+        private float firstX, firstY, secondX, secondY;
+        /** Whether this touch has turned into a drag or pinch, and is no longer a tap. */
+        private boolean moved = false;
+
+        @Override
+        public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
+            if (button != KeyCode.mouseLeft) return false;
+            // The end of an earlier touch was missed.
+            if (pointer == first || pointer == second) first = second = NONE;
+            if (first == NONE) {
+                first = pointer;
+                firstX = x;
+                firstY = y;
+                moved = false;
+            } else if (second == NONE) {
+                second = pointer;
+                secondX = x;
+                secondY = y;
+                moved = true;
+            } else {
+                return false;
+            }
+            interacting = true;
+            toFront();
+            return true;
+        }
+
+        @Override
+        public void touchDragged(InputEvent event, float x, float y, int pointer) {
+            if (pointer != first && pointer != second) return;
+            if (second == NONE) {
+                if (!moved && Mathf.dst(firstX, firstY, x, y) < Scl.scl(TAP_DISTANCE)) return;
+                moved = true;
+                pan(x - firstX, y - firstY);
+                firstX = x;
+                firstY = y;
+                return;
+            }
+
+            float distance = Mathf.dst(firstX, firstY, secondX, secondY);
+            float middleX = (firstX + secondX) / 2f, middleY = (firstY + secondY) / 2f;
+            if (pointer == first) {
+                firstX = x;
+                firstY = y;
+            } else {
+                secondX = x;
+                secondY = y;
+            }
+            float newMiddleX = (firstX + secondX) / 2f, newMiddleY = (firstY + secondY) / 2f;
+            // A pinch zooms on a followed player, and only moving one finger stops following.
+            if (followPlayerId == -1) pan(newMiddleX - middleX, newMiddleY - middleY);
+            float smallest = Scl.scl(TAP_DISTANCE);
+            pinch(Math.max(smallest, Mathf.dst(firstX, firstY, secondX, secondY)) / Math.max(smallest, distance),
+                    newMiddleX, newMiddleY);
+        }
+
+        @Override
+        public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+            if (pointer == first) {
+                // The other finger goes on as a normal drag.
+                first = second;
+                firstX = secondX;
+                firstY = secondY;
+                second = NONE;
+            } else if (pointer == second) {
+                second = NONE;
+            } else {
+                return;
+            }
+            if (first != NONE) return;
+            interacting = false;
+            if (!moved && !event.isTouchFocusCancel()) handleViewportClick(x, y);
+        }
+    }
+
     private class ResizeHandle extends Element {
         boolean handleHovered = false;
 
@@ -1044,7 +1171,7 @@ public class VirtualScreenWindow extends Table {
 
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
-                    if (button != KeyCode.mouseLeft) return false;
+                    if (button != KeyCode.mouseLeft || (resizing && pointer != 0)) return false;
                     event.stop();
                     startX = event.stageX;
                     startY = event.stageY;
@@ -1055,7 +1182,7 @@ public class VirtualScreenWindow extends Table {
                     startPart = edge == null ? 0f : snapPart(edge);
                     resizing = true;
                     interacting = true;
-                    toFront();
+                    VirtualScreenWindow.this.toFront();
                     claimScrollFocus();
                     return true;
                 }
@@ -1067,14 +1194,14 @@ public class VirtualScreenWindow extends Table {
                     float dy = event.stageY - startY;
                     if (edge != null) {
                         // Follow the mouse with the side that faces the rest of the screen.
-                        float partX = -edge.dirX * dx / Core.graphics.getWidth();
-                        float partY = -edge.dirY * dy / Core.graphics.getHeight();
+                        float partX = -edge.dirX * dx / Device.width();
+                        float partY = -edge.dirY * dy / Device.height();
                         float part = startPart + (Math.abs(partX) > Math.abs(partY) ? partX : partY);
                         Core.settings.put(sizeSetting(edge), Mathf.clamp(Math.round(part * 100f), SNAP_MIN, SNAP_MAX));
                         applySnapBounds();
                         return;
                     }
-                    float maxW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Core.graphics.getWidth() - startWinX);
+                    float maxW = Math.min(VirtualCameraRenderer.MAX_WIDTH, Device.width() - startWinX);
                     float maxH = Math.min(VirtualCameraRenderer.MAX_HEIGHT, startWinY + startH);
                     float newW = Mathf.clamp(startW + dx, minWidth(), Math.max(minWidth(), maxW));
                     float newH = Mathf.clamp(startH - dy, minHeight(), Math.max(minHeight(), maxH));

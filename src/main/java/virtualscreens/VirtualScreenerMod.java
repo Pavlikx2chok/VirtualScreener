@@ -42,6 +42,8 @@ public class VirtualScreenerMod extends Mod {
     /** Whether joining or hosting multiplayer turns the pre-cautions back on. */
     static final String PRECAUTIONS_RESET_SETTING = "virtualscreens.precautionsOnMultiplayer";
 
+    private static final String PHONE_NOTICE_SETTING = "virtualscreens.phoneNoticeShown";
+
     private final SplitView splitView = new SplitView(manager);
     private boolean wasOnline = false;
 
@@ -55,13 +57,6 @@ public class VirtualScreenerMod extends Mod {
 
     @Override
     public void init() {
-        if (Vars.mobile) {
-            // Nothing else is set up. The menu has to be there first for the dialog to stay on top.
-            Events.on(EventType.ClientLoadEvent.class, e ->
-                    Vars.ui.showInfoText("@virtualscreens.desktopOnly.title", "@virtualscreens.desktopOnly.text"));
-            return;
-        }
-
         registerKeyBinds();
         // First, because everything after this uses the sizes and colors.
         UiTheme.refresh();
@@ -86,7 +81,17 @@ public class VirtualScreenerMod extends Mod {
         // An open desktop window would keep the game process running after it quits.
         Events.on(EventType.DisposeEvent.class, e -> manager.clearAll());
 
+        // The menu has to be there first for the dialog to stay on top.
+        Events.on(EventType.ClientLoadEvent.class, e -> showPhoneNotice());
+
         Log.info("[VirtualScreener] Initialized (client-side).");
+    }
+
+    /** Tells players on a phone, once, that the mod is made for larger screens. */
+    private static void showPhoneNotice() {
+        if (!Device.isPhone() || Core.settings.getBool(PHONE_NOTICE_SETTING, false)) return;
+        Core.settings.put(PHONE_NOTICE_SETTING, true);
+        Vars.ui.showInfoText("@virtualscreens.phone.title", "@virtualscreens.phone.text");
     }
 
     /** The defaults are keys that neither the game nor Foo's Client uses. */
@@ -117,7 +122,7 @@ public class VirtualScreenerMod extends Mod {
         if (Vars.ui == null || Vars.ui.settings == null) return;
         Vars.ui.settings.addCategory("Virtual Screener", table -> {
             table.pref(new SectionTitle("virtualscreens.section.display"));
-            table.sliderPref("virtualscreens.fps", 30, 5, 60, 5, i -> i + " FPS");
+            table.sliderPref("virtualscreens.fps", VirtualScreenManager.defaultFps(), 5, 60, 5, i -> i + " FPS");
             table.sliderPref("virtualscreens.opacity", 85, 20, 100, 5, i -> i + "%");
             table.sliderPref(VirtualScreenWindow.SNAP_SETTING, VirtualScreenWindow.SNAP_DEFAULT,
                     VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
@@ -126,9 +131,12 @@ public class VirtualScreenerMod extends Mod {
                     VirtualScreenWindow.SNAP_MIN, VirtualScreenWindow.SNAP_MAX, 5, i -> i + "%");
             addCheck(table, SplitView.SETTING, true, null);
 
-            table.pref(new SectionTitle("virtualscreens.section.keys"));
-            table.pref(new KeySetting(spawnScreenKey));
-            table.pref(new KeySetting(toggleScreensKey));
+            // With a keyboard on Android, the keys can still be changed in the game's controls settings.
+            if (!Device.isTouch()) {
+                table.pref(new SectionTitle("virtualscreens.section.keys"));
+                table.pref(new KeySetting(spawnScreenKey));
+                table.pref(new KeySetting(toggleScreensKey));
+            }
 
             table.pref(new SectionTitle("virtualscreens.section.style"));
             StyleSettings.addTo(table);
@@ -137,6 +145,8 @@ public class VirtualScreenerMod extends Mod {
             addCheck(table, PRECAUTIONS_SETTING, true, this::onPrecautionsToggled);
             addCheck(table, PRECAUTIONS_RESET_SETTING, true, null);
 
+            // The only experiment needs a desktop.
+            if (Device.isTouch()) return;
             table.pref(new SectionTitle("virtualscreens.section.experimental"));
             addCheck(table, "virtualscreens.popout", false, null);
         });
@@ -324,7 +334,7 @@ public class VirtualScreenerMod extends Mod {
 
         // The left edge at mid-height is free of the game's own HUD.
         float defaultX = 0f;
-        float defaultY = Core.graphics.getHeight() * 0.5f;
+        float defaultY = Device.height() * 0.5f;
         barX = Core.settings.getFloat("virtualscreens.barX", defaultX);
         barY = Core.settings.getFloat("virtualscreens.barY", defaultY);
         placeBar();
@@ -338,6 +348,7 @@ public class VirtualScreenerMod extends Mod {
             public boolean touchDown(InputEvent event, float x, float y, int pointer, KeyCode button) {
                 if (button != KeyCode.mouseLeft) return false;
                 if (isInsideButton(event.targetActor)) return false;
+                if (dragging && pointer != 0) return false;
                 offsetX = event.stageX - hudControlTable.x;
                 offsetY = event.stageY - hudControlTable.y;
                 dragging = true;

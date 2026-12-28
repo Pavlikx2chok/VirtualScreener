@@ -16,13 +16,23 @@ final class UiTheme {
     static final String[] PRESETS = {MODERN, LEGACY, CUSTOM};
 
     /** A number with its value in both presets. The new look is also where a custom one starts. */
-    record Size(String key, int min, int max, int step, int modern, int legacy, String unit) {
+    record Size(String key, int min, int max, int step, int modern, int legacy, String unit, int touchMin) {
+        Size(String key, int min, int max, int step, int modern, int legacy, String unit) {
+            this(key, min, max, step, modern, legacy, unit, min);
+        }
+
+        /** The smallest value that can be used here. Fingers need larger buttons than a mouse. */
+        int lowest() {
+            return Device.isTouch() ? touchMin : min;
+        }
+
         int get() {
-            return switch (preset) {
+            int size = switch (preset) {
                 case LEGACY -> legacy;
                 case CUSTOM -> Mathf.clamp(Core.settings.getInt(key, modern), min, max);
                 default -> modern;
             };
+            return Math.max(size, lowest());
         }
     }
 
@@ -59,8 +69,8 @@ final class UiTheme {
 
     private static final Size CORNERS = new Size("virtualscreens.ui.corners", 0, 24, 1, 14, 0, " px");
     private static final Size BUTTON_CORNERS = new Size("virtualscreens.ui.buttonCorners", 0, 100, 10, 100, 0, "%");
-    private static final Size HEADER = new Size("virtualscreens.ui.header", 28, 60, 2, 40, 36, " px");
-    private static final Size BUTTON = new Size("virtualscreens.ui.button", 24, 48, 2, 32, 32, " px");
+    private static final Size HEADER = new Size("virtualscreens.ui.header", 28, 60, 2, 40, 36, " px", 48);
+    private static final Size BUTTON = new Size("virtualscreens.ui.button", 24, 56, 2, 32, 32, " px", 44);
     private static final Size BORDER_WIDTH = new Size("virtualscreens.ui.border", 1, 6, 1, 2, 2, " px");
     private static final Size STRIP = new Size("virtualscreens.ui.strip", 0, 8, 1, 3, 2, " px");
     static final Size[] SIZES = {CORNERS, BUTTON_CORNERS, HEADER, BUTTON, BORDER_WIDTH, STRIP};

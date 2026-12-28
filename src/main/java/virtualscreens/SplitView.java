@@ -62,14 +62,14 @@ public class SplitView {
         if (Core.settings.getBool(SETTING, true) && Vars.state.isGame()) {
             manager.findFreeArea(out);
         } else {
-            out.set(0f, 0f, Core.graphics.getWidth(), Core.graphics.getHeight());
+            out.set(0f, 0f, Device.width(), Device.height());
         }
     }
 
     /** Lays the game's HUD out inside the free area. Called every frame, before the interface is updated. */
     public void updateHud() {
         WidgetGroup hud = Vars.ui.hudGroup;
-        float screenW = Core.graphics.getWidth(), screenH = Core.graphics.getHeight();
+        float screenW = Device.width(), screenH = Device.height();
         findArea(free);
         // The full-screen map is part of the HUD, but needs the whole screen.
         boolean split = (free.width < screenW || free.height < screenH) && !Vars.ui.minimapfrag.shown();
@@ -119,8 +119,13 @@ public class SplitView {
         // Cutscenes frame their own shot, and pixelation needs the camera at whole pixels.
         if (!Vars.renderer.isCutscene() && !Vars.renderer.pixelate) {
             findArea(free);
-            targetX = free.x + free.width / 2f - Core.graphics.getWidth() / 2f;
-            targetY = free.y + free.height / 2f - Core.graphics.getHeight() / 2f;
+            // In a direction that is not split, the view stays on the whole screen, as in the game itself.
+            if (free.width < Device.width()) {
+                targetX = Core.scene.marginLeft + free.x + free.width / 2f - Core.graphics.getWidth() / 2f;
+            }
+            if (free.height < Device.height()) {
+                targetY = Core.scene.marginBottom + free.y + free.height / 2f - Core.graphics.getHeight() / 2f;
+            }
         }
         offsetX = approach(offsetX, targetX);
         offsetY = approach(offsetY, targetY);
