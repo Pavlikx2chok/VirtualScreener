@@ -72,8 +72,9 @@ Update `README.md` when controls or settings change.
   off requires accepting a warning. Joining or hosting multiplayer turns it back on, unless
   `virtualscreens.precautionsOnMultiplayer` is off.
 - Rendering a camera view must restore the game's camera, scale, `Draw` state, effect buffer and
-  block lists. When updating the game version, check that the fields in `BlockViewSwap`
-  and `InputHandler.group` (used in `SplitView`) still exist.
+  block lists, also after an error. When updating the game version, check that the fields in
+  `BlockViewSwap`, the `SpriteBatch` fields in `VirtualCameraRenderer.resetDrawing` and
+  `InputHandler.group` (used in `SplitView`) still exist.
 - `renderWorldLayers` mirrors the game's `Renderer.draw()`, so new main-view layers do not
   appear in camera views automatically. Compare the two when updating the game version.
   Bloom, pixelation and HUD overlays are left out on purpose.

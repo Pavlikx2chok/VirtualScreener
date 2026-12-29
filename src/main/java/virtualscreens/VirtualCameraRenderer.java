@@ -5,12 +5,15 @@ import arc.graphics.Color;
 import arc.graphics.GL20;
 import arc.graphics.Gl;
 import arc.graphics.Texture;
+import arc.graphics.g2d.Batch;
 import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.SpriteBatch;
 import arc.graphics.g2d.TextureRegion;
 import arc.graphics.gl.FrameBuffer;
 import arc.math.Mat;
 import arc.math.Mathf;
 import arc.util.Disposable;
+import arc.util.Log;
 import arc.util.Reflect;
 import mindustry.Vars;
 import mindustry.core.Renderer;
@@ -133,6 +136,7 @@ public class VirtualCameraRenderer implements Disposable {
         prevColor.set(Draw.getColor());
 
         FrameBuffer prevEffects = Vars.renderer.effectBuffer;
+        Batch prevBatch = Core.batch;
 
         Draw.flush();
         VirtualScreenManager.isRenderingVirtual = true;
@@ -160,29 +164,58 @@ public class VirtualCameraRenderer implements Disposable {
             hasFrame = true;
         } catch (Throwable t) {
             VirtualScreenManager.reportRenderError(t);
+            // First, because everything below draws what is still queued, which could fail again.
+            resetDrawing(prevBatch);
         } finally {
             try {
-                if (fbo != null) {
+                try {
+                    // Still open if the error came while shields or build beams were drawn.
+                    if (effects.isBound()) effects.end();
                     fbo.end();
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
+
+                // Restore block lists, camera, renderer scale, and Draw state unconditionally.
+                BlockViewSwap.end();
+                Vars.renderer.effectBuffer = prevEffects;
+                Core.camera.position.set(prevCamX, prevCamY);
+                Core.camera.width = prevCamW;
+                Core.camera.height = prevCamH;
+                Core.camera.update();
+
+                Vars.renderer.setScale(prevScale);
+                Draw.proj(prevProj);
+                Draw.trans(prevTrans);
+                Draw.color(prevColor);
+                Draw.flush();
+            } finally {
+                VirtualScreenManager.isRenderingVirtual = false;
             }
+        }
+    }
 
-            // Restore block lists, camera, renderer scale, and Draw state unconditionally.
-            BlockViewSwap.end();
-            Vars.renderer.effectBuffer = prevEffects;
-            Core.camera.position.set(prevCamX, prevCamY);
-            Core.camera.width = prevCamW;
-            Core.camera.height = prevCamH;
-            Core.camera.update();
-
-            Vars.renderer.setScale(prevScale);
-            Draw.proj(prevProj);
-            Draw.trans(prevTrans);
-            Draw.color(prevColor);
-            Draw.flush();
-
-            VirtualScreenManager.isRenderingVirtual = false;
+    /**
+     * Makes the game's sprite batch usable again after an error. The batch marks itself as busy while it
+     * draws its queue, and an error leaves it that way: the game would then draw everything unsorted until it
+     * is restarted. The fields are not public.
+     */
+    static void resetDrawing(Batch batch) {
+        // Some drawing code switches to another batch for a moment.
+        Core.batch = batch;
+        try {
+            if (batch instanceof SpriteBatch) {
+                Reflect.set(SpriteBatch.class, batch, "flushing", false);
+                Reflect.set(SpriteBatch.class, batch, "numRequests", 0);
+                Reflect.set(SpriteBatch.class, batch, "requestVertOffset", 0);
+            }
+            Draw.discard();
+            Draw.sort(false);
+            Draw.shader();
+            Draw.blend();
+            Draw.zTransform();
+            Draw.reset();
+        } catch (Throwable t) {
+            Log.err("[VirtualScreener] Could not reset drawing after an error. Restart the game if it looks wrong.", t);
         }
     }
 
