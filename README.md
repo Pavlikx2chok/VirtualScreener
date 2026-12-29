@@ -147,9 +147,9 @@ Found a mod that does not work with this one? Please open an [issue](../../issue
   or use fewer of them.
 - **Cameras freeze while I use a desktop window.** Turn off *Pause In Background* and
   *Fullscreen* in the game settings.
-- **"Cameras stopped after a drawing error".** Reload the map to use them again. If it keeps
-  happening, please open an [issue](../../issues) with your game version, your other mods and
-  the game's log.
+- **"Cameras stopped after a drawing error".** The windows show *Camera stopped*. Press *Retry* in
+  any of them to start all cameras again. If it keeps happening, please open an [issue](../../issues)
+  with your game version, your other mods and the game's log.
 
 ## Building
 

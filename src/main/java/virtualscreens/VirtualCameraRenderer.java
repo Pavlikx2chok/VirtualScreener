@@ -164,6 +164,8 @@ public class VirtualCameraRenderer implements Disposable {
             hasFrame = true;
         } catch (Throwable t) {
             VirtualScreenManager.reportRenderError(t);
+            // The image may be half drawn.
+            hasFrame = false;
             // First, because everything below draws what is still queued, which could fail again.
             resetDrawing(prevBatch);
         } finally {

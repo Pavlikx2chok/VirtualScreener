@@ -45,6 +45,17 @@ public class VirtualScreenManager {
         }
     }
 
+    /** Whether a drawing error has stopped all cameras. */
+    static boolean isStopped() {
+        return renderingDisabled;
+    }
+
+    /** Starts the cameras again after a drawing error. If it happens again, they stop again. */
+    static void retry() {
+        renderErrorLogged = false;
+        renderingDisabled = false;
+    }
+
     public Seq<VirtualScreenWindow> getWindows() {
         return windows;
     }
@@ -110,8 +121,7 @@ public class VirtualScreenManager {
         }
         windows.clear();
         screensVisible = true;
-        renderErrorLogged = false;
-        renderingDisabled = false;
+        retry();
     }
 
     /**
@@ -127,7 +137,7 @@ public class VirtualScreenManager {
 
     /** Called on postDraw trigger. */
     public void onPostDraw() {
-        if (renderingDisabled || isRenderingVirtual || !screensVisible || windows.isEmpty()) {
+        if (isRenderingVirtual || !screensVisible || windows.isEmpty()) {
             return;
         }
         if (Vars.state == null || !Vars.state.isGame()) {
@@ -144,7 +154,8 @@ public class VirtualScreenManager {
             }
         }
 
-        refreshCameras();
+        // Windows stay usable while stopped, only their views do not.
+        if (!renderingDisabled) refreshCameras();
     }
 
     /** The layer for camera windows. It covers the whole screen, while the game's HUD may be moved. */
@@ -240,7 +251,7 @@ public class VirtualScreenManager {
         // kept, as dropping it would make a single camera slower than the chosen rate.
         refreshesDue = Math.min(refreshesDue + seconds * targetFps * windows.size, windows.size + 0.99f);
 
-        while (refreshesDue >= 1f) {
+        while (refreshesDue >= 1f && !renderingDisabled) {
             refreshesDue -= 1f;
             nextRefresh = (nextRefresh + 1) % windows.size;
             windows.get(nextRefresh).renderVirtualFrame();

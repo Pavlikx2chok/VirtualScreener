@@ -54,6 +54,9 @@ public class ExperimentalPopout {
         void followClicked();
 
         void playerChosen(int playerId);
+
+        /** Asks to start the cameras again after a drawing error. */
+        void retryClicked();
     }
 
     /** A row in the list of players to follow. */
@@ -64,8 +67,8 @@ public class ExperimentalPopout {
         }
     }
 
-    /** What the toolbar shows. Follow is left out while it is not available. */
-    public record ToolbarState(boolean pinned, boolean following, boolean followAvailable) {
+    /** What the toolbar shows. Follow is left out while it is not available, and retry unless cameras have stopped. */
+    public record ToolbarState(boolean pinned, boolean following, boolean followAvailable, boolean stopped) {
     }
 
     private static boolean failed = false;
@@ -76,9 +79,9 @@ public class ExperimentalPopout {
     private JFrame frame;
     private View view;
     private BufferedImage shown;
-    private JToggleButton pinButton, followButton;
+    private JToggleButton pinButton, followButton, retryButton;
     private JPopupMenu playerMenu;
-    private ToolbarState toolbar = new ToolbarState(false, false, false);
+    private ToolbarState toolbar = new ToolbarState(false, false, false, false);
 
     /** The last state sent to the toolbar. Game thread only. */
     private ToolbarState sentToolbar;
@@ -191,6 +194,9 @@ public class ExperimentalPopout {
         followButton.setToolTipText(text(toolbar.following() ? "virtualscreens.unfollow" : "virtualscreens.follow"));
         followButton.setVisible(toolbar.followAvailable());
         if (!toolbar.followAvailable()) closePlayerMenu();
+        retryButton.setSelected(false);
+        retryButton.setVisible(toolbar.stopped());
+        view.repaint();
     }
 
     private static String text(String key) {
@@ -237,9 +243,11 @@ public class ExperimentalPopout {
         view.setPreferredSize(new Dimension(width, height));
         pinButton = toolbarButton("virtualscreens.toolbar.pin", listener::pinClicked);
         followButton = toolbarButton("virtualscreens.toolbar.follow", listener::followClicked);
+        retryButton = toolbarButton("virtualscreens.retry", listener::retryClicked);
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 3));
         bar.add(pinButton);
         bar.add(followButton);
+        bar.add(retryButton);
         applyToolbar();
         frame.add(bar, BorderLayout.NORTH);
         frame.add(view, BorderLayout.CENTER);
@@ -323,7 +331,12 @@ public class ExperimentalPopout {
             viewWidth = Math.round(getWidth() * pixelScale());
             viewHeight = Math.round(getHeight() * pixelScale());
             ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            if (shown != null) g.drawImage(shown, 0, 0, getWidth(), getHeight(), null);
+            if (toolbar.stopped()) {
+                // An old image could be taken for a live one.
+                String message = text("virtualscreens.stopped");
+                g.setColor(Color.WHITE);
+                g.drawString(message, (getWidth() - g.getFontMetrics().stringWidth(message)) / 2, getHeight() / 2);
+            } else if (shown != null) g.drawImage(shown, 0, 0, getWidth(), getHeight(), null);
         }
     }
 }

@@ -322,6 +322,9 @@ public class VirtualScreenWindow extends Table {
         overlayWrap.bottom().left().add(badge);
         body.addChild(overlayWrap);
 
+        Table stopped = stoppedMessage();
+        body.addChild(stopped);
+
         Element resizeHandle = new ResizeHandle();
         body.addChild(resizeHandle);
         resizeHandle.toFront();
@@ -348,11 +351,29 @@ public class VirtualScreenWindow extends Table {
             overlayWrap.invalidate();
             // Leave room for the resize handle when it is on the left.
             overlayWrap.setBounds(edge != null && edge.dirX > 0 && edge.dirY >= 0 ? handle : 0f, 0f, body.getWidth(), body.getHeight());
+            stopped.setBounds(0f, 0f, body.getWidth(), body.getHeight());
             // In the corner that faces the rest of the screen.
             resizeHandle.setBounds(edge != null && edge.dirX > 0 ? 0f : body.getWidth() - handle,
                     edge != null && edge.dirY < 0 ? body.getHeight() - handle : 0f, handle, handle);
             resizeHandle.toFront();
         });
+    }
+
+    /** Covers the view after a drawing error, so that an old image is not taken for a live one. */
+    private static Table stoppedMessage() {
+        Table table = new Table();
+        table.touchable = Touchable.childrenOnly;
+        table.visible(VirtualScreenManager::isStopped);
+        Label label = new Label("@virtualscreens.stopped", Styles.outlineLabel);
+        label.setAlignment(Align.center);
+        label.touchable = Touchable.disabled;
+        table.add(label).row();
+        TextButton retry = new TextButton("@virtualscreens.retry", CameraUi.rowStyle());
+        retry.clicked(VirtualScreenManager::retry);
+        Table back = new Table(CameraUi.PANEL);
+        back.add(retry).size(120f, Device.isTouch() ? TOUCH_ROW : 34f);
+        table.add(back).padTop(8f);
+        return table;
     }
 
     private void layoutWindow() {
@@ -642,6 +663,11 @@ public class VirtualScreenWindow extends Table {
                     }
 
                     @Override
+                    public void retryClicked() {
+                        VirtualScreenManager.retry();
+                    }
+
+                    @Override
                     public void playerChosen(int playerId) {
                         // They may have left while the list was open.
                         Player target = Groups.player.getByID(playerId);
@@ -878,7 +904,8 @@ public class VirtualScreenWindow extends Table {
             }
         }
         if (popout != null) {
-            popout.setToolbar(new ExperimentalPopout.ToolbarState(pinned, followPlayerId != -1, assistEnabled()));
+            popout.setToolbar(new ExperimentalPopout.ToolbarState(pinned, followPlayerId != -1, assistEnabled(),
+                    VirtualScreenManager.isStopped()));
         }
         nameTag.label.setText(name());
         if (followPlayerId == -1) {
@@ -1062,7 +1089,7 @@ public class VirtualScreenWindow extends Table {
             TextureRegion region = cameraRenderer.getRegion();
             float alpha = parentAlpha * VirtualScreenWindow.this.color.a;
             int corners = roundedCorners(edge) & RoundDraw.BOTTOM;
-            if (cameraRenderer.hasFrame() && region != null && region.texture != null) {
+            if (!VirtualScreenManager.isStopped() && cameraRenderer.hasFrame() && region != null && region.texture != null) {
                 RoundDraw.image(region, x, y, width, height, CameraUi.viewRadius(), corners, alpha);
             } else {
                 RoundDraw.fill(x, y, width, height, CameraUi.viewRadius(), corners, UiTheme.VIEW_EMPTY, alpha);
